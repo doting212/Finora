@@ -1,5 +1,6 @@
 package com.yehor.finora.ui.analytics
 
+import com.yehor.finora.designsystem.icon.AppIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
 import com.yehor.finora.domain.analytics.BucketUnit
@@ -41,7 +39,7 @@ import com.yehor.finora.ui.accounts.formatDate
 import com.yehor.finora.ui.common.ColorPalette
 import com.yehor.finora.ui.common.IconBadge
 import com.yehor.finora.ui.common.TransactionRow
-import com.yehor.finora.ui.common.charts.BalanceLine
+import com.yehor.finora.designsystem.chart.BalanceLine
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -49,7 +47,7 @@ fun AccountAnalyticsScreen(
     onBack: () -> Unit,
     onOpenTransaction: (TransactionItem) -> Unit,
     onShowAll: (TransactionFilter) -> Unit,
-    viewModel: AccountAnalyticsViewModel = hiltViewModel(),
+    viewModel: AccountAnalyticsViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state) {
@@ -73,7 +71,7 @@ private fun AccountAnalyticsContent(
                 title = { Text(stringResource(R.string.stats_account_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.navigate_back))
+                        Icon(AppIcons.Back, contentDescription = stringResource(R.string.navigate_back))
                     }
                 },
             )
@@ -134,6 +132,7 @@ private fun AccountAnalyticsContent(
                 period = env.period,
                 onSelect = vm::selectPeriod,
                 onCustom = vm::setCustomPeriod,
+                modifier = Modifier.fillMaxWidth(),
                 arrows = true,
                 canShiftForward = env.canShiftForward,
                 onShift = vm::shiftPeriod,

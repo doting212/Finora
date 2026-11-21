@@ -1,6 +1,5 @@
 package com.yehor.finora.ui.operations
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
@@ -15,37 +14,45 @@ import com.yehor.finora.data.repo.TagRepository
 import com.yehor.finora.data.repo.TransactionRepository
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.category.Category
-import com.yehor.finora.domain.model.OperationType
 import com.yehor.finora.domain.money.Currency
 import com.yehor.finora.domain.operation.CurrencySummary
 import com.yehor.finora.domain.operation.DayGroup
 import com.yehor.finora.domain.operation.DayGrouping
-import com.yehor.finora.domain.operation.FilterCodec
 import com.yehor.finora.domain.operation.FilterScope
 import com.yehor.finora.domain.operation.NormalizedFilter
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.domain.operation.TransactionSort
 import com.yehor.finora.domain.tag.Tag
+import com.yehor.finora.domain.tag.TagWithUsage
+import com.yehor.finora.ui.navigation.KeyedFactory
+import com.yehor.finora.ui.navigation.ResettableTab
+import com.yehor.finora.ui.navigation.TabSharing
+import com.yehor.finora.ui.navigation.TabSnapshot
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
-import javax.inject.Inject
 
 /** A row of the history list: a day header or a transaction. */
 sealed interface TransactionListRow {
@@ -71,53 +78,69 @@ data class TransactionsUiState(
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
     val tags: List<Tag> = emptyList(),
+    /** Tag id to the number of transactions that carry it. */
+    val tagUsage: Map<Long, Int> = emptyMap(),
 )
 
+/** The list controls before a re-tap reset. [searchText] is the field as typed, which may be ahead of [filter]. */
+data class TransactionsSnapshot(
+    val filter: TransactionFilter,
+    val sort: TransactionSort,
+    val searchText: String,
+) : TabSnapshot
+
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-@HiltViewModel
-class TransactionsViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+@HiltViewModel(assistedFactory = TransactionsViewModel.Factory::class)
+class TransactionsViewModel @AssistedInject constructor(
+    /** Empty for the tab root; the preset's filter for a `TransactionsPreset`. */
+    @Assisted private val initialFilter: TransactionFilter,
     private val transactionRepository: TransactionRepository,
     accountRepository: AccountRepository,
     categoryRepository: CategoryRepository,
     tagRepository: TagRepository,
     rateRepository: RateRepository,
     settingsRepository: SettingsRepository,
-) : ViewModel() {
-
-    private val initialFilter = savedStateHandle.get<String>("filter")
-        ?.takeIf { it.isNotBlank() }
-        ?.let { FilterCodec.decode(it) }
-        ?: FilterScope.preset(
-            accountId = savedStateHandle.get<Long>("accountId")?.takeIf { it > 0 },
-            tagId = savedStateHandle.get<Long>("tagId")?.takeIf { it > 0 },
-            categoryId = savedStateHandle.get<Long>("categoryId")?.takeIf { it > 0 },
-            types = if (savedStateHandle.get<String>("types") == OperationType.TRANSFER.name) {
-                setOf(OperationType.TRANSFER)
-            } else {
-                emptySet()
-            },
-        )
+) : ViewModel(), ResettableTab {
+    @AssistedFactory interface Factory : KeyedFactory<TransactionFilter, TransactionsViewModel>
 
     private val _filter = MutableStateFlow(initialFilter)
-    private val _sort = MutableStateFlow(TransactionSort.DATE_DESC)
-    private val _searchText = MutableStateFlow("")
+    private val _sort = MutableStateFlow(DEFAULT_SORT)
+    private val _searchText = MutableStateFlow(DEFAULT_SEARCH)
+
+    /** The search field as typed; the filter follows it after a pause. The screen clears its field when this empties. */
+    val searchText: StateFlow<String> = _searchText.asStateFlow()
     private val _amountRangeDropped = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** Emits when an amount range was removed because more than one currency is now in scope. */
     val amountRangeDropped: SharedFlow<Unit> = _amountRangeDropped
 
+    private val _scrollToTopRequests = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * Emits after a re-tap reset. The rows of the reset filter load later than the reset, and the list
+     * keeps its first visible row by key across that load, so the screen scrolls to the top once they
+     * are shown, not right away.
+     */
+    val scrollToTopRequests: Flow<Unit> = _scrollToTopRequests.receiveAsFlow()
+
+    // Each upstream is subscribed once and shared by normalized, summary, state and paging.
     private val accounts: Flow<List<Account>> = accountRepository.observeAll()
         .map { list -> list.map { it.account } }
         .distinctUntilChanged()
+        .shareIn(viewModelScope, TabSharing, replay = 1)
     private val categories: Flow<List<Category>> = categoryRepository.observeAll()
-    private val tags: Flow<List<Tag>> = tagRepository.observeAllWithUsage()
+        .shareIn(viewModelScope, TabSharing, replay = 1)
+    private val tagsWithUsage: Flow<List<TagWithUsage>> = tagRepository.observeAllWithUsage()
+        .distinctUntilChanged()
+        .shareIn(viewModelScope, TabSharing, replay = 1)
+    private val tags: Flow<List<Tag>> = tagsWithUsage
         .map { list -> list.map { it.tag } }
         .distinctUntilChanged()
 
     private val normalized: Flow<NormalizedFilter> = combine(_filter, _sort, accounts, categories, tags) { f, s, a, c, t ->
         FilterScope.normalize(f, s, a, c.map { it.id }.toSet(), t.map { it.id }.toSet())
     }.distinctUntilChanged()
+        .shareIn(viewModelScope, TabSharing, replay = 1)
 
     private val summary: Flow<List<CurrencySummary>> = normalized
         .map { it.filter }
@@ -135,8 +158,8 @@ class TransactionsViewModel @Inject constructor(
     }
 
     val state: StateFlow<TransactionsUiState> = combine(
-        normalized, summaryWithConversion, accounts, categories, tags,
-    ) { n, s, a, c, t ->
+        normalized, summaryWithConversion, accounts, categories, tagsWithUsage,
+    ) { n, s, a, c, tu ->
         TransactionsUiState(
             filter = n.filter,
             sort = n.sort,
@@ -145,9 +168,10 @@ class TransactionsViewModel @Inject constructor(
             convertedSummary = s.second,
             accounts = a,
             categories = c,
-            tags = t,
+            tags = tu.map { it.tag },
+            tagUsage = tu.associate { it.tag.id to it.usageCount },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsUiState(filter = initialFilter))
+    }.stateIn(viewModelScope, TabSharing, TransactionsUiState(filter = initialFilter))
 
     val pagedTransactions: Flow<PagingData<TransactionListRow>> = normalized
         .map { it.filter to it.sort }
@@ -190,6 +214,24 @@ class TransactionsViewModel @Inject constructor(
         _filter.value = TransactionFilter()
     }
 
+    /** The start state: the filter the screen was opened with (empty for the tab root), no search, newest first. */
+    override fun resetToDefault(): TabSnapshot? {
+        val snapshot = TransactionsSnapshot(_filter.value, _sort.value, _searchText.value)
+        if (snapshot == TransactionsSnapshot(initialFilter, DEFAULT_SORT, DEFAULT_SEARCH)) return null
+        _searchText.value = DEFAULT_SEARCH
+        _filter.value = initialFilter
+        _sort.value = DEFAULT_SORT
+        _scrollToTopRequests.trySend(Unit)
+        return snapshot
+    }
+
+    override fun restore(snapshot: TabSnapshot) {
+        if (snapshot !is TransactionsSnapshot) return
+        _searchText.value = snapshot.searchText
+        _filter.value = snapshot.filter
+        _sort.value = snapshot.sort
+    }
+
     /** Day headers only make sense when the list is ordered by date. */
     private fun withDayHeaders(data: PagingData<TransactionItem>, sort: TransactionSort): PagingData<TransactionListRow> {
         val rows = data.map<TransactionItem, TransactionListRow> { TransactionListRow.Entry(it) }
@@ -206,5 +248,10 @@ class TransactionsViewModel @Inject constructor(
                 null
             }
         }
+    }
+
+    private companion object {
+        val DEFAULT_SORT = TransactionSort.DATE_DESC
+        const val DEFAULT_SEARCH = ""
     }
 }

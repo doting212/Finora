@@ -1,6 +1,5 @@
 package com.yehor.finora.ui.categories
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yehor.finora.data.repo.CategoryRepository
@@ -13,6 +12,13 @@ import com.yehor.finora.domain.model.CategoryType
 import com.yehor.finora.ui.common.CategoryPickerModel
 import com.yehor.finora.ui.common.PickerMode
 import com.yehor.finora.ui.common.PickerRow
+import com.yehor.finora.ui.navigation.CategoryEdit
+import com.yehor.finora.ui.navigation.CategoryForm
+import com.yehor.finora.ui.navigation.CategoryNew
+import com.yehor.finora.ui.navigation.KeyedFactory
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -72,6 +78,8 @@ class CategoriesViewModel @Inject constructor(
                 categoryId = id,
                 categoryName = category.name,
                 type = category.type,
+                icon = category.icon,
+                color = category.color,
                 impact = impact,
                 target = target,
                 suggestedName = impact.suggestedTarget?.let { tree.category(it)?.name },
@@ -124,6 +132,7 @@ data class CategoryFormState(
     val tree: CategoryTree = CategoryTree(emptyList()),
     val saving: Boolean = false,
     val saved: Boolean = false,
+    val createdCategoryId: Long? = null,
     val parentRejected: ParentCheck? = null,
     val saveFailed: Boolean = false,
 ) {
@@ -137,14 +146,16 @@ data class CategoryFormState(
     val canSave: Boolean get() = loaded && !saving && nameError == null && parentCheck == ParentCheck.OK
 }
 
-@HiltViewModel
-class CategoryEditViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+@HiltViewModel(assistedFactory = CategoryEditViewModel.Factory::class)
+class CategoryEditViewModel @AssistedInject constructor(
+    @Assisted route: CategoryForm,
     private val repository: CategoryRepository,
 ) : ViewModel() {
-    private val categoryId: Long? = savedStateHandle.get<Long>("categoryId")
-    private val argType: CategoryType = CategoryFormLogic.typeFromArg(savedStateHandle.get<String>("type"))
-    private val argParent: Long? = savedStateHandle.get<Long>("parentId")?.takeIf { it > 0 }
+    @AssistedFactory interface Factory : KeyedFactory<CategoryForm, CategoryEditViewModel>
+
+    private val categoryId: Long? = (route as? CategoryEdit)?.id
+    private val argType: CategoryType = (route as? CategoryNew)?.type ?: CategoryType.EXPENSE
+    private val argParent: Long? = (route as? CategoryNew)?.parentId?.takeIf { it > 0 }
 
     private val _state = MutableStateFlow(CategoryFormState(categoryId = categoryId))
     val state: StateFlow<CategoryFormState> = _state.asStateFlow()
@@ -190,14 +201,15 @@ class CategoryEditViewModel @Inject constructor(
         viewModelScope.launch {
             val name = s.name.trim()
             try {
+                var createdId: Long? = null
                 if (categoryId == null) {
-                    repository.create(name, s.type, s.parentId, s.icon, s.color)
+                    createdId = repository.create(name, s.type, s.parentId, s.icon, s.color)
                 } else {
                     val currentParent = s.tree.ancestorsOf(categoryId).lastOrNull()?.id
                     repository.update(categoryId, name, s.icon, s.color)
                     if (currentParent != s.parentId) repository.move(categoryId, s.parentId)
                 }
-                _state.update { it.copy(saving = false, saved = true) }
+                _state.update { it.copy(saving = false, saved = true, createdCategoryId = createdId) }
             } catch (e: InvalidCategoryParentException) {
                 _state.update { it.copy(saving = false, parentRejected = e.reason) }
             } catch (e: Exception) {

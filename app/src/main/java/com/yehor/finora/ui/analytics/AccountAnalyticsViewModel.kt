@@ -15,6 +15,11 @@ import com.yehor.finora.domain.analytics.PeriodKind
 import com.yehor.finora.domain.money.MoneyOverflowException
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
+import com.yehor.finora.ui.navigation.AccountAnalytics
+import com.yehor.finora.ui.navigation.KeyedFactory
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +31,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
-import javax.inject.Inject
 
 private const val ACCOUNT_RECENT = 10
 
@@ -50,8 +54,9 @@ sealed interface AccountAnalyticsUiState {
 
 /** Account statistics. Always native: nothing here is converted (PRD 12.6). Read-only (R1). */
 @OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class AccountAnalyticsViewModel @Inject constructor(
+@HiltViewModel(assistedFactory = AccountAnalyticsViewModel.Factory::class)
+class AccountAnalyticsViewModel @AssistedInject constructor(
+    @Assisted route: AccountAnalytics,
     savedState: SavedStateHandle,
     private val environment: AnalyticsEnvironment,
     private val analytics: AnalyticsRepository,
@@ -59,10 +64,18 @@ class AccountAnalyticsViewModel @Inject constructor(
     private val transactions: TransactionRepository,
 ) : ViewModel() {
 
-    private val accountId: Long = checkNotNull(savedState["accountId"])
+    @AssistedFactory interface Factory : KeyedFactory<AccountAnalytics, AccountAnalyticsViewModel>
+
+    private val accountId: Long = route.accountId
+
+    private val periodHolder = PeriodHolder(
+        savedState,
+        route.period?.let(PeriodStateCodec::decode),
+        environment::today,
+    )
 
     val state: StateFlow<AccountAnalyticsUiState> =
-        combine(environment.observe(), accounts.observe(accountId)) { env, detail -> env to detail }
+        combine(environment.observe(periodHolder.period), accounts.observe(accountId)) { env, detail -> env to detail }
             .flatMapLatest { (env, detail) ->
                 if (detail == null) flowOf(AccountAnalyticsUiState.Missing) else loaded(env, detail)
             }
@@ -84,9 +97,9 @@ class AccountAnalyticsViewModel @Inject constructor(
         }
     }
 
-    fun selectPeriod(kind: PeriodKind) = environment.selectPeriod(kind)
+    fun selectPeriod(kind: PeriodKind) = periodHolder.select(kind)
 
-    fun setCustomPeriod(start: LocalDate, end: LocalDate) = environment.setCustomPeriod(start, end)
+    fun setCustomPeriod(start: LocalDate, end: LocalDate) = periodHolder.setCustom(start, end)
 
-    fun shiftPeriod(steps: Int) = environment.shiftPeriod(steps)
+    fun shiftPeriod(steps: Int) = periodHolder.shift(steps)
 }

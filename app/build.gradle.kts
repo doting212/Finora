@@ -10,7 +10,9 @@ plugins {
 android {
     namespace = "com.yehor.finora"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
@@ -30,9 +32,16 @@ android {
 
     buildTypes {
         release {
+            // Local builds only: sign release with the debug keystore so a release APK installs
+            // over a debug one without losing app data (scripts/perf relies on this). Replace
+            // with a real upload key before any store release.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
+                // Optimize the whole app. Do not add packageScope back: with
+                // packageScope = androidx/kotlin/kotlinx, R8 (AGP 9.5.1) repackaged a Kotlin
+                // multifile-facade part (CollectionsKt__MutableCollectionsJVMKt) away from its
+                // package-private superclass, and release crashed on launch with IllegalAccessError.
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
@@ -76,7 +85,9 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
@@ -85,7 +96,7 @@ dependencies {
     implementation(libs.androidx.room.paging)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
-    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
     implementation(libs.androidx.work.runtime.ktx)
     // Pinned so the app APK and the androidTest APK resolve the same runtime. Room's schema bundle
     // (MigrationTestHelper) needs a recent kotlinx.serialization.
@@ -93,10 +104,13 @@ dependencies {
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    // The empty activity that hosts compose content in androidTest (FinoraNavDisplayTest).
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+    testImplementation(libs.mockk)
     testImplementation(libs.androidx.paging.testing)
 
     androidTestImplementation(libs.androidx.junit)
@@ -105,4 +119,6 @@ dependencies {
     kspAndroidTest(libs.androidx.room.compiler)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.turbine)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }

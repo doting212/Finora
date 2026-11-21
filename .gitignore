@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+.superpowers
+
+# Generated test databases (scripts/seed-db/generate-seed-db.mjs)
+scripts/seed-db/out/
+scripts/out/

@@ -1,413 +1,390 @@
 package com.yehor.finora.ui.operations
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.tooling.preview.Preview
 import com.yehor.finora.R
-import com.yehor.finora.domain.category.CategoryTree
+import com.yehor.finora.designsystem.component.display.FinoraSnackbarHost
+import com.yehor.finora.designsystem.theme.PreviewTheme
+import com.yehor.finora.domain.account.Account
+import com.yehor.finora.domain.account.AccountType
+import com.yehor.finora.domain.account.PickableAccount
 import com.yehor.finora.domain.model.AccountStatus
-import com.yehor.finora.domain.model.CategoryType
+import com.yehor.finora.domain.money.Currency
+import com.yehor.finora.domain.money.Money
 import com.yehor.finora.domain.operation.TransactionDraftError
 import com.yehor.finora.domain.operation.TransactionKind
-import com.yehor.finora.ui.common.AccountPickerContent
-import com.yehor.finora.ui.common.CategoryTreePickerContent
-import com.yehor.finora.ui.common.DateTimeField
-import com.yehor.finora.ui.common.PickerMode
-import com.yehor.finora.ui.common.TagPicker
+import java.text.DecimalFormatSymbols
 import java.time.LocalDate
+import java.time.LocalTime
 
-private val AMOUNT_ERRORS = setOf(
-    TransactionDraftError.AMOUNT_INVALID,
-    TransactionDraftError.AMOUNT_TOO_PRECISE,
-    TransactionDraftError.AMOUNT_NOT_POSITIVE,
-    TransactionDraftError.AMOUNT_OUT_OF_RANGE,
-)
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * The editor for an existing Expense, Income or Transfer. Two view models back it, both created from the same
+ * back-stack entry: [TransactionEditViewModel] (Expense/Income) and [TransferEditViewModel] (Transfer); the
+ * screen-level state lives in [EditorController]. New operations use [TransactionCreateScreen].
+ *
+ * Shown as [EditOverlay] over the source screen: a details sheet ([EditorStage.DETAILS], the start) and an opaque
+ * keypad screen ([EditorStage.AMOUNT]). [onBack] runs once, after the sheet has slid away, on a close or a save.
+ */
 @Composable
 fun TransactionEditScreen(
     onBack: () -> Unit,
-    onSelectTransfer: (() -> Unit)? = null,
-    onDuplicate: ((Long) -> Unit)? = null,
+    onDuplicate: ((Long, EditorMode) -> Unit)? = null,
     onNavigateCreateCategory: ((String) -> Unit)? = null,
     onOpenSchedule: ((Long) -> Unit)? = null,
-    viewModel: TransactionEditViewModel = hiltViewModel(),
+    viewModel: TransactionEditViewModel,
+    transferViewModel: TransferEditViewModel,
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.saved) {
-        if (state.saved) onBack()
+    val dismiss = rememberAnimatedDismiss(onDismissed = onBack)
+    val controller = rememberEditorController(
+        isEdit = true,
+        viewModel = viewModel,
+        transferViewModel = transferViewModel,
+        onSaved = dismiss::dismiss,
+    )
+    EditOverlay(
+        controller = controller,
+        dismiss = dismiss,
+        onDuplicate = onDuplicate,
+        onNavigateCreateCategory = onNavigateCreateCategory,
+        onOpenSchedule = onOpenSchedule,
+        viewModel = viewModel,
+        transferViewModel = transferViewModel,
+    )
+}
+
+/**
+ * The keypad screen + details shelf ([EditorScaffold]) for the controller's current mode, with its dialogs.
+ * Used by [TransactionCreateScreen].
+ */
+@Composable
+internal fun ScaffoldedEditor(
+    controller: EditorController,
+    isEdit: Boolean,
+    onBack: () -> Unit,
+    onDuplicate: ((Long, EditorMode) -> Unit)?,
+    onNavigateCreateCategory: ((String) -> Unit)?,
+    onOpenSchedule: ((Long) -> Unit)?,
+    viewModel: TransactionEditViewModel,
+    transferViewModel: TransferEditViewModel,
+) {
+    val mode = controller.mode
+    val topBar: @Composable () -> Unit = {
+        EditorTopBar(
+            mode = mode,
+            isEdit = isEdit,
+            onClose = onBack,
+            onModeChange = controller::changeMode,
+            onDuplicate = onDuplicate?.let { duplicate ->
+                { controller.operationId?.let { duplicate(it, controller.mode) } }
+            },
+            onDelete = controller::requestDelete,
+        )
+    }
+    val overlay: @Composable () -> Unit = { FinoraSnackbarHost(controller.snackbarHostState) }
+
+    if (controller.isTransfer) {
+        val transferState = controller.transferState
+        TransferEditor(
+            state = transferState,
+            target = controller.transferTarget,
+            onTargetChange = { controller.transferTarget = it },
+            actions = transferViewModel.formActions(),
+            stage = controller.stage,
+            onStageChange = { controller.stage = it },
+            topBar = topBar,
+            onSave = controller::save,
+            shelfScroll = controller.shelfScroll,
+            onNavigateCreateCategory = onNavigateCreateCategory,
+            overlay = overlay,
+        )
+        TransferDialogs(transferState, transferViewModel)
+    } else {
+        val state = controller.state
+        ExpenseIncomeEditor(
+            state = state,
+            actions = viewModel.formActions(),
+            stage = controller.stage,
+            onStageChange = { controller.stage = it },
+            topBar = topBar,
+            addAnother = controller.addAnother,
+            onAddAnotherChange = { controller.addAnother = it },
+            onSave = controller::save,
+            shelfScroll = controller.shelfScroll,
+            onNavigateCreateCategory = onNavigateCreateCategory,
+            onOpenSchedule = onOpenSchedule,
+            overlay = overlay,
+        )
+        ExpenseIncomeDialogs(state, viewModel)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Expense / Income mode
+// ---------------------------------------------------------------------------
+
+internal class ExpenseIncomeActions(
+    val onAmountChange: (String) -> Unit = {},
+    val onAccountChange: (Long) -> Unit = {},
+    val onCategoryChange: (Long?) -> Unit = {},
+    val onDateChange: (LocalDate) -> Unit = {},
+    val onTimeChange: (LocalTime) -> Unit = {},
+    val onDescriptionChange: (String) -> Unit = {},
+    val onToggleTag: (Long) -> Unit = {},
+    val onAddPendingTag: (String) -> Unit = {},
+    val onRemovePendingTag: (String) -> Unit = {},
+)
+
+internal fun TransactionEditViewModel.formActions() = ExpenseIncomeActions(
+    onAmountChange = ::onAmountChange,
+    onAccountChange = ::onAccountChange,
+    onCategoryChange = ::onCategoryChange,
+    onDateChange = ::onDateChange,
+    onTimeChange = ::onTimeChange,
+    onDescriptionChange = ::onDescriptionChange,
+    onToggleTag = ::onToggleTag,
+    onAddPendingTag = ::onAddPendingTag,
+    onRemovePendingTag = ::onRemovePendingTag,
+)
+
+/** Keypad screen + details shelf for Expense and Income, with the pickers that belong to them. */
+@Composable
+internal fun ExpenseIncomeEditor(
+    state: TransactionEditUiState,
+    actions: ExpenseIncomeActions,
+    stage: EditorStage,
+    onStageChange: (EditorStage) -> Unit,
+    topBar: @Composable () -> Unit,
+    addAnother: Boolean,
+    onAddAnotherChange: (Boolean) -> Unit,
+    onSave: () -> Unit,
+    shelfScroll: ScrollState,
+    onNavigateCreateCategory: ((String) -> Unit)? = null,
+    onOpenSchedule: ((Long) -> Unit)? = null,
+    overlay: @Composable () -> Unit = {},
+) {
+    val pickers = rememberExpenseIncomePickerState()
+    val caret = rememberAmountCaret(state.amountText)
+    val ctaLabel = expenseIncomeCtaLabel(state)
+
+    EditorScaffold(
+        stage = stage,
+        onStageChange = onStageChange,
+        topBar = topBar,
+        amount = { layout -> ExpenseIncomeAmount(state, layout, caret, onAccountClick = { pickers.account = true }) },
+        keypad = { layout -> ExpenseIncomeKeypad(state, actions.onAmountChange, layout, caret) },
+        shelfKindLabel = expenseIncomeKindLabel(state),
+        shelfScroll = shelfScroll,
+        shelfContent = {
+            ExpenseIncomeDetailsBody(state, actions, pickers, onNavigateCreateCategory, onOpenSchedule)
+        },
+        shelfFooter = {
+            ExpenseIncomeDetailsFooter(state, ctaLabel, onSave, addAnother, onAddAnotherChange)
+        },
+        overlay = overlay,
+    )
+
+    ExpenseIncomePickers(state, actions, pickers, onNavigateCreateCategory)
+}
+
+/** "Expense" or "Income", the kind shown next to "Details". */
+@Composable
+internal fun expenseIncomeKindLabel(state: TransactionEditUiState): String =
+    stringResource(if (state.kind == TransactionKind.INCOME) R.string.transaction_kind_income else R.string.transaction_kind_expense)
+
+/** The amount's validation message, or null. */
+@Composable
+internal fun expenseIncomeAmountError(state: TransactionEditUiState): String? = when {
+    state.isOverflow || TransactionDraftError.AMOUNT_OUT_OF_RANGE in state.errors ->
+        stringResource(R.string.transaction_form_error_amount_range)
+    TransactionDraftError.AMOUNT_INVALID in state.errors ->
+        stringResource(R.string.transaction_form_error_amount_invalid)
+    TransactionDraftError.AMOUNT_TOO_PRECISE in state.errors ->
+        stringResource(R.string.transaction_form_error_amount_precise)
+    TransactionDraftError.AMOUNT_NOT_POSITIVE in state.errors ->
+        stringResource(R.string.transaction_form_error_amount_positive)
+    else -> null
+}
+
+/** The keypad screen's amount block of an Expense / Income: the big amount, its error and the account pill. */
+@Composable
+internal fun ExpenseIncomeAmount(
+    state: TransactionEditUiState,
+    layout: EditorLayout,
+    caret: AmountCaret,
+    onAccountClick: () -> Unit,
+) {
+    val symbols = remember { DecimalFormatSymbols.getInstance() }
+    val selectedAccount = state.selectedAccount
+    val amountError = expenseIncomeAmountError(state)
+    EditorAmount(
+        sign = if (state.kind == TransactionKind.INCOME) "+" else FORM_MINUS,
+        amountText = state.amountText,
+        currencySymbol = state.currency.symbol,
+        symbols = symbols,
+        isError = amountError != null,
+        maxFontSize = layout.amountMaxFontSize,
+        caret = caret,
+    )
+    if (amountError != null) {
+        Text(amountError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+    AccountPill(selectedAccount, selectedAccount?.let { state.balances[it.id] }, symbols, onClick = onAccountClick)
+}
+
+/** Quick amounts (when they fit) and the number pad of an Expense / Income. */
+@Composable
+internal fun ExpenseIncomeKeypad(
+    state: TransactionEditUiState,
+    onAmountChange: (String) -> Unit,
+    layout: EditorLayout,
+    caret: AmountCaret,
+) {
+    val symbols = remember { DecimalFormatSymbols.getInstance() }
+    val currency = state.currency
+    if (layout.showQuickAmounts) QuickAmountRow(state.amountText, currency.symbol, onAmountChange)
+    NumberPad(
+        decimalLabel = symbols.decimalSeparator.toString(),
+        decimalEnabled = currency.scale > 0,
+        onKey = { onAmountChange(caret.applyKey(state.amountText, it, currency.scale)) },
+        onClear = { onAmountChange("") },
+        keyHeight = layout.keyHeight,
+    )
+}
+
+/** The currency-change, opening-balance-order and delete dialogs of an Expense / Income. */
+@Composable
+internal fun ExpenseIncomeDialogs(state: TransactionEditUiState, viewModel: TransactionEditViewModel) {
+    state.reassignmentInfo?.let { info ->
+        AlertDialog(
+            onDismissRequest = viewModel::onDismissReassignment,
+            title = { Text(stringResource(R.string.currency_change_dialog_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.currency_change_dialog_body,
+                        info.oldFormatted,
+                        info.newFormatted,
+                        info.oldAccountName,
+                        if (info.isExpense) "+${info.oldFormatted}" else "−${info.oldFormatted}",
+                        info.newAccountName,
+                        if (info.isExpense) "−${info.newFormatted}" else "+${info.newFormatted}",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::onConfirmCurrencyChange) {
+                    Text(stringResource(R.string.currency_change_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::onDismissReassignment) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
-    var menuOpen by remember { mutableStateOf(false) }
-    var pickAccount by rememberSaveable { mutableStateOf(false) }
-    var pickCategory by rememberSaveable { mutableStateOf(false) }
-
-    val categoryType = if (state.kind == TransactionKind.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
-    val tree = remember(state.categories) { CategoryTree(state.categories) }
-    val hasCategoriesOfKind = remember(tree, categoryType) { tree.rootsOf(categoryType).isNotEmpty() }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        stringResource(
-                            if (state.isEdit) R.string.transaction_form_edit_title else R.string.transaction_form_new_title,
-                        ),
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.navigate_back))
-                    }
-                },
-                actions = {
-                    if (state.isEdit) {
-                        Box {
-                            IconButton(onClick = { menuOpen = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_more_options))
-                            }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                if (onDuplicate != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.transaction_form_duplicate)) },
-                                        onClick = {
-                                            menuOpen = false
-                                            onDuplicate(state.operationId)
-                                        },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_delete)) },
-                                    onClick = {
-                                        menuOpen = false
-                                        viewModel.onDeleteRequest()
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    TextButton(onClick = { viewModel.save() }, enabled = state.canSave) {
-                        Text(stringResource(R.string.action_save))
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            val scheduleId = state.recurringScheduleId
-            val scheduleName = state.recurringScheduleName
-            if (scheduleId != null && scheduleName != null && onOpenSchedule != null) {
-                TextButton(onClick = { onOpenSchedule(scheduleId) }) {
-                    Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                    Text(stringResource(R.string.transaction_form_created_by_schedule, scheduleName))
+    if (state.showOpeningOrderDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::onDismissOpeningOrder,
+            title = { Text(stringResource(R.string.account_form_initial_date)) },
+            text = { Text(stringResource(R.string.transaction_form_opening_order_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::onConfirmOpeningOrder) {
+                    Text(stringResource(R.string.action_confirm))
                 }
-            }
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                val segmentCount = if (onSelectTransfer != null) 3 else 2
-                SegmentedButton(
-                    selected = state.kind == TransactionKind.EXPENSE,
-                    onClick = { viewModel.onKindChange(TransactionKind.EXPENSE) },
-                    enabled = !state.isEdit,
-                    shape = SegmentedButtonDefaults.itemShape(0, segmentCount),
-                ) { Text(stringResource(R.string.transaction_kind_expense)) }
-                SegmentedButton(
-                    selected = state.kind == TransactionKind.INCOME,
-                    onClick = { viewModel.onKindChange(TransactionKind.INCOME) },
-                    enabled = !state.isEdit,
-                    shape = SegmentedButtonDefaults.itemShape(1, segmentCount),
-                ) { Text(stringResource(R.string.transaction_kind_income)) }
-                if (onSelectTransfer != null) {
-                    SegmentedButton(
-                        selected = false,
-                        onClick = onSelectTransfer,
-                        enabled = !state.isEdit,
-                        shape = SegmentedButtonDefaults.itemShape(2, segmentCount),
-                    ) { Text(stringResource(R.string.transaction_kind_transfer)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::onDismissOpeningOrder) {
+                    Text(stringResource(R.string.action_cancel))
                 }
-            }
+            },
+        )
+    }
 
-            val amountError = state.isOverflow || state.errors.any { it in AMOUNT_ERRORS }
-            val amountLabel = stringResource(R.string.transaction_form_amount)
-            OutlinedTextField(
-                value = state.amountText,
-                onValueChange = viewModel::onAmountChange,
-                label = {
-                    // The currency is only known once an account is selected.
-                    Text(
-                        state.selectedAccount?.currency
-                            ?.let { "$amountLabel (${it.symbol} ${it.code})" }
-                            ?: amountLabel,
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                isError = amountError,
-                supportingText = {
-                    when {
-                        state.isOverflow || TransactionDraftError.AMOUNT_OUT_OF_RANGE in state.errors ->
-                            Text(stringResource(R.string.transaction_form_error_amount_range))
-                        TransactionDraftError.AMOUNT_INVALID in state.errors ->
-                            Text(stringResource(R.string.transaction_form_error_amount_invalid))
-                        TransactionDraftError.AMOUNT_TOO_PRECISE in state.errors ->
-                            Text(stringResource(R.string.transaction_form_error_amount_precise))
-                        TransactionDraftError.AMOUNT_NOT_POSITIVE in state.errors ->
-                            Text(stringResource(R.string.transaction_form_error_amount_positive))
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            val selectedAccount = state.selectedAccount
-            Box {
-                OutlinedTextField(
-                    value = selectedAccount?.name.orEmpty(),
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(stringResource(R.string.transaction_form_account)) },
-                    supportingText = if (selectedAccount?.status == AccountStatus.ARCHIVED) {
-                        { Text(stringResource(R.string.account_detail_archived_banner)) }
-                    } else null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Box(Modifier.matchParentSize().clickable { pickAccount = true })
-            }
-
-            val categoryName = state.selectedCategoryId?.let { tree.category(it)?.name }
-                ?: if (state.isEdit && !state.hadCategoryBefore) stringResource(R.string.picker_uncategorized) else ""
-            val showCategoryError = TransactionDraftError.CATEGORY_MISSING in state.errors && state.amountText.isNotBlank()
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box {
-                    OutlinedTextField(
-                        value = categoryName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(stringResource(R.string.transaction_form_category)) },
-                        isError = showCategoryError,
-                        supportingText = if (showCategoryError) {
-                            { Text(stringResource(R.string.transaction_form_error_category_missing)) }
-                        } else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Box(Modifier.matchParentSize().clickable { pickCategory = true })
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.recentCategoryIds
-                        .mapNotNull { tree.category(it) }
-                        .take(5)
-                        .forEach { category ->
-                            SuggestionChip(
-                                onClick = { viewModel.onCategoryChange(category.id) },
-                                label = { Text(category.name) },
-                            )
-                        }
-                    if (!hasCategoriesOfKind && onNavigateCreateCategory != null) {
-                        SuggestionChip(
-                            onClick = { onNavigateCreateCategory(categoryType.name) },
-                            label = { Text(stringResource(R.string.transaction_form_create_category)) },
-                        )
-                    }
-                }
-            }
-
-            DateTimeField(
-                date = state.date,
-                time = state.time,
-                onDateChange = viewModel::onDateChange,
-                onTimeChange = viewModel::onTimeChange,
-                maxDate = LocalDate.now(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (TransactionDraftError.DATE_IN_FUTURE in state.errors) {
+    if (state.showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = viewModel::onDismissDelete,
+            title = { Text(stringResource(R.string.transaction_form_delete_title)) },
+            text = {
                 Text(
-                    stringResource(R.string.transaction_form_error_future_date),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
+                    stringResource(
+                        R.string.transaction_form_delete_body,
+                        state.deleteBalanceChange?.format().orEmpty(),
+                    ),
                 )
-            }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::onConfirmDelete) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::onDismissDelete) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}
 
-            OutlinedTextField(
-                value = state.description,
-                onValueChange = viewModel::onDescriptionChange,
-                label = { Text(stringResource(R.string.transaction_form_description)) },
-                isError = TransactionDraftError.DESCRIPTION_TOO_LONG in state.errors,
-                supportingText = {
-                    if (TransactionDraftError.DESCRIPTION_TOO_LONG in state.errors) {
-                        Text(stringResource(R.string.transaction_form_error_description_long))
-                    } else {
-                        Text("${state.description.length}/500")
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+// ---------------------------------------------------------------------------
+// Previews
+// ---------------------------------------------------------------------------
 
-            TagPicker(
-                allTags = state.allTags,
-                selectedTagIds = state.selectedTagIds,
-                pendingTagNames = state.pendingTagNames,
-                onToggleTag = viewModel::onToggleTag,
-                onAddPendingTag = viewModel::onAddPendingTag,
-                onRemovePendingTag = viewModel::onRemovePendingTag,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+@Preview(name = "New expense · light", showBackground = true, widthDp = 380, heightDp = 800)
+@Composable
+private fun NewExpenseLightPreview() = ExpenseIncomePreviewContent(dark = false, stage = EditorStage.AMOUNT)
 
-        if (pickAccount) {
-            ModalBottomSheet(onDismissRequest = { pickAccount = false }) {
-                AccountPickerContent(
-                    accounts = state.accounts,
-                    selectedAccountId = state.selectedAccountId,
-                    onSelect = {
-                        viewModel.onAccountChange(it)
-                        pickAccount = false
-                    },
-                    modifier = Modifier.padding(bottom = 16.dp),
-                )
-            }
-        }
+@Preview(name = "New expense · dark", showBackground = true, widthDp = 380, heightDp = 800)
+@Composable
+private fun NewExpenseDarkPreview() = ExpenseIncomePreviewContent(dark = true, stage = EditorStage.AMOUNT)
 
-        if (pickCategory) {
-            ModalBottomSheet(onDismissRequest = { pickCategory = false }) {
-                CategoryTreePickerContent(
-                    tree = tree,
-                    type = categoryType,
-                    mode = PickerMode.Assign(),
-                    selectedId = state.selectedCategoryId,
-                    onSelect = {
-                        viewModel.onCategoryChange(it)
-                        pickCategory = false
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp),
-                )
-            }
-        }
+@Preview(name = "Shelf open · light", showBackground = true, widthDp = 380, heightDp = 800)
+@Composable
+private fun ShelfOpenLightPreview() = ExpenseIncomePreviewContent(dark = false, stage = EditorStage.DETAILS)
 
-        state.reassignmentInfo?.let { info ->
-            AlertDialog(
-                onDismissRequest = viewModel::onDismissReassignment,
-                title = { Text(stringResource(R.string.currency_change_dialog_title)) },
-                text = {
-                    Text(
-                        stringResource(
-                            R.string.currency_change_dialog_body,
-                            info.oldFormatted,
-                            info.newFormatted,
-                            info.oldAccountName,
-                            if (info.isExpense) "+${info.oldFormatted}" else "−${info.oldFormatted}",
-                            info.newAccountName,
-                            if (info.isExpense) "−${info.newFormatted}" else "+${info.newFormatted}",
-                        ),
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { viewModel.save(confirmCurrencyChange = true) }) {
-                        Text(stringResource(R.string.currency_change_dialog_confirm))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::onDismissReassignment) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                },
-            )
-        }
+@Preview(name = "Shelf open · dark", showBackground = true, widthDp = 380, heightDp = 800)
+@Composable
+private fun ShelfOpenDarkPreview() = ExpenseIncomePreviewContent(dark = true, stage = EditorStage.DETAILS)
 
-        if (state.showOpeningOrderDialog) {
-            AlertDialog(
-                onDismissRequest = viewModel::onDismissOpeningOrder,
-                title = { Text(stringResource(R.string.account_form_initial_date)) },
-                text = { Text(stringResource(R.string.transaction_form_opening_order_body)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            viewModel.onDismissOpeningOrder()
-                            // The currency check runs before the opening-order check, so a currency
-                            // change has already been confirmed when this dialog appears.
-                            viewModel.save(confirmCurrencyChange = true, moveOpeningBalanceBack = true)
-                        },
-                    ) { Text(stringResource(R.string.action_confirm)) }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::onDismissOpeningOrder) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                },
-            )
-        }
+@Preview(name = "New expense, 360×640 · light", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun NewExpenseSmallLightPreview() = ExpenseIncomePreviewContent(dark = false, stage = EditorStage.AMOUNT)
 
-        if (state.showDeleteConfirm) {
-            AlertDialog(
-                onDismissRequest = viewModel::onDismissDelete,
-                title = { Text(stringResource(R.string.transaction_form_delete_title)) },
-                text = {
-                    Text(
-                        stringResource(
-                            R.string.transaction_form_delete_body,
-                            state.deleteBalanceChange?.format().orEmpty(),
-                        ),
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = viewModel::onConfirmDelete) {
-                        Text(stringResource(R.string.action_delete))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::onDismissDelete) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                },
-            )
-        }
+@Preview(name = "New expense, 360×640 · dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun NewExpenseSmallDarkPreview() = ExpenseIncomePreviewContent(dark = true, stage = EditorStage.AMOUNT)
+
+@Composable
+private fun ExpenseIncomePreviewContent(dark: Boolean, stage: EditorStage) {
+    val usd = Currency("USD", 2, "$", "US Dollar")
+    val account = Account(1, "Monobank", usd, AccountType.CASH, null, null, null, AccountStatus.ACTIVE, 0L)
+    val state = TransactionEditUiState(
+        amountText = "64.20",
+        selectedAccountId = 1,
+        accounts = listOf(PickableAccount(account, false)),
+        balances = mapOf(1L to Money(112_000, usd)),
+    )
+    PreviewTheme(dark) {
+        ExpenseIncomeEditor(
+            state = state,
+            actions = ExpenseIncomeActions(),
+            stage = stage,
+            onStageChange = {},
+            topBar = { EditorTopBar(EditorMode.EXPENSE, isEdit = false, onClose = {}, onModeChange = {}, onDuplicate = null, onDelete = {}) },
+            addAnother = false,
+            onAddAnotherChange = {},
+            onSave = {},
+            shelfScroll = rememberScrollState(),
+        )
     }
 }

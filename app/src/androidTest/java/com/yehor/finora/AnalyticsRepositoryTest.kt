@@ -11,6 +11,10 @@ import com.yehor.finora.domain.operation.*
 import com.yehor.finora.domain.tag.TagMatchMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -20,28 +24,34 @@ import java.time.LocalDate
 class AnalyticsRepositoryTest {
 
     private lateinit var db: FinoraDatabase
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var opRepo: OperationRepository
     private lateinit var categoryRepo: CategoryRepository
     private lateinit var transactions: TransactionRepository
     private lateinit var transfers: TransferRepository
     private lateinit var analyticsRepo: AnalyticsRepository
+    private val counter = QueryCounter()
 
     @Before
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        db = Room.inMemoryDatabaseBuilder(context, FinoraDatabase::class.java)
-            .addCallback(FinoraDatabaseCallback)
-            .build()
+        db = counter.install(
+            Room.inMemoryDatabaseBuilder(context, FinoraDatabase::class.java)
+                .addCallback(FinoraDatabaseCallback)
+        ).build()
         opRepo = OperationRepository(db)
-        val accountsRepo = AccountRepository(db, opRepo)
-        categoryRepo = CategoryRepository(db)
+        val accountsRepo = AccountRepository(db, opRepo, appScope)
+        categoryRepo = CategoryRepository(db, appScope)
         transactions = TransactionRepository(db, opRepo, accountsRepo, categoryRepo)
         transfers = TransferRepository(db, opRepo, accountsRepo, categoryRepo)
         analyticsRepo = AnalyticsRepository(db, categoryRepo)
     }
 
     @After
-    fun tearDown() = db.close()
+    fun tearDown() {
+        appScope.cancel()
+        db.close()
+    }
 
     private suspend fun account(code: String, status: AccountStatus = AccountStatus.ACTIVE): Long =
         db.accountDao().insert(
@@ -94,13 +104,15 @@ class AnalyticsRepositoryTest {
         categoryId: Long? = null,
         tagIds: Set<Long> = emptySet()
     ): Long {
+        // TransferRepository.create requires a category, so a test that does not care gets one.
+        val category = categoryId ?: category("Transfer", CategoryType.TRANSFER)
         return transfers.create(
             TransferDraft(
                 sourceAccountId = sourceAccountId,
                 destAccountId = destAccountId,
                 sentAmountMinor = sentAmountMinor,
                 receivedAmountMinor = receivedAmountMinor,
-                categoryId = categoryId,
+                categoryId = category,
                 occurredAt = occurredAt,
                 description = "transfer",
                 tagIds = tagIds,
@@ -113,7 +125,8 @@ class AnalyticsRepositoryTest {
     fun testCoreCorrectness() = runBlocking {
         val pln = account("PLN")
         val usd = account("USD")
-        val eur = account("EUR", AccountStatus.ARCHIVED)
+        // Archived after its expense below: an archived account no longer accepts new operations.
+        val eur = account("EUR")
 
         val food = category("Food", CategoryType.EXPENSE)
         val groceries = category("Groceries", CategoryType.EXPENSE, parentId = food)
@@ -137,6 +150,7 @@ class AnalyticsRepositoryTest {
 
         // 6. Archived account (EUR) expense: -30 EUR at t = 4000
         transaction(TransactionKind.EXPENSE, eur, 30_00L, food, 4000L)
+        db.accountDao().setStatus(eur, AccountStatus.ARCHIVED)
 
         // Let's verify Expense and Income rows never include transfers or opening balances
         val categoryExpenses = analyticsRepo.observeByCategory(TransactionFilter(), Measure.EXPENSE).first()
@@ -325,6 +339,74 @@ class AnalyticsRepositoryTest {
         assertEquals(1000_00L, figures.balanceAtStart.amountMinor)
         assertEquals(1300_00L, figures.balanceAtEnd.amountMinor)
         assertTrue(figures.reconciles())
+    }
+
+    private fun monthBuckets(): List<Bucket> = (0 until 6).map { i ->
+        val from = LocalDate.of(2026, 1 + i, 1)
+        Bucket(i, from, from.plusMonths(1).minusDays(1), (i + 1) * 1000L, (i + 2) * 1000L)
+    }
+
+    @Test
+    fun groupedBalanceSeriesMatchesPerAccount() = runBlocking {
+        val pln = account("PLN")
+        val usd = account("USD")
+        val eur = account("EUR")
+        val cat = category("c", CategoryType.EXPENSE)
+        val buckets = monthBuckets()
+
+        opRepo.setOpeningBalance(pln, 10_000_00L, 100L)
+        transaction(TransactionKind.EXPENSE, pln, 150_00L, cat, 2_500L)
+        transaction(TransactionKind.EXPENSE, pln, 50_00L, cat, 4_500L)
+        transaction(TransactionKind.EXPENSE, usd, 20_00L, cat, 6_500L)
+
+        val grouped = analyticsRepo.observeBalanceSeries(listOf(pln, usd, eur), buckets).first()
+        suspend fun single(id: Long) = analyticsRepo.observeBalanceSeries(id, buckets).first()
+        assertEquals(mapOf(pln to single(pln), usd to single(usd), eur to single(eur)), grouped)
+    }
+
+    @Test
+    fun groupedBalanceSeriesRunsConstantQueries() = runBlocking {
+        val buckets = monthBuckets()
+        val ids = (0 until 6).map { account("PLN") }
+
+        counter.reset()
+        analyticsRepo.observeBalanceSeries(ids.take(3), buckets).first()
+        val three = counter.selects()
+
+        counter.reset()
+        analyticsRepo.observeBalanceSeries(ids, buckets).first()
+        val six = counter.selects()
+
+        assertEquals(three, six)
+        assertTrue("selects=$three", three in 1..3)
+    }
+
+    @Test
+    fun groupedBalanceSeriesOverflowBlanksOnlyThatAccount() = runBlocking {
+        val a = account("PLN")
+        val b = account("USD")
+        val cat = category("c", CategoryType.INCOME)
+        val buckets = monthBuckets()
+
+        val opA = transaction(TransactionKind.INCOME, a, 100L, cat, 2_500L)
+        transaction(TransactionKind.INCOME, b, 20_00L, cat, 4_500L)
+        // A second entry that pushes A's SUM past Long.MAX_VALUE; the DAO would refuse it, so insert it raw.
+        db.openHelper.writableDatabase.execSQL(
+            "INSERT INTO ledger_entry (operation_id, account_id, currency_code, amount_minor, occurred_at) " +
+                "VALUES ($opA, $a, 'PLN', ${Long.MAX_VALUE}, 2600)"
+        )
+
+        val grouped = analyticsRepo.observeBalanceSeries(listOf(a, b), buckets).first()
+        assertEquals(emptyList<BalancePoint>(), grouped[a])
+        assertEquals(analyticsRepo.observeBalanceSeries(b, buckets).first(), grouped[b])
+        assertTrue(grouped.getValue(b).isNotEmpty())
+    }
+
+    @Test
+    fun groupedBalanceSeriesSkipsMissingAccount() = runBlocking {
+        val a = account("PLN")
+        val result = analyticsRepo.observeBalanceSeries(listOf(a, 999L), monthBuckets()).first()
+        assertEquals(setOf(a), result.keys)
     }
 
     @Test
