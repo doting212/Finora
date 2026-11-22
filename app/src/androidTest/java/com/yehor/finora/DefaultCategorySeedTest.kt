@@ -68,7 +68,7 @@ class DefaultCategorySeedTest {
         }
         val food = all.single { it.name == "Food" }
         assertEquals(
-            setOf("Groceries", "Restaurants & Cafes"),
+            setOf("Groceries", "Restaurants & Cafes", "Fast Food", "Delivery"),
             all.filter { it.parentId == food.id }.map { it.name }.toSet(),
         )
         val violations = InvariantChecker.check(database.openHelper.writableDatabase)
