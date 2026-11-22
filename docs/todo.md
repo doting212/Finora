@@ -24,5 +24,12 @@ in account add ability to change places and store this in db
 
 in statistics, remove No tag (income/ outcome)
 
+navigation though screens using gestures
+
 design-system cleanup (doc sync, M3 leftovers, shared dialog/divider/empty state):
 @docs/design-system-audit.md
+
+[ksp] /home/runner/work/Finora/Finora/app/src/main/java/com/yehor/***/data/db/Entities.kt:150:
+(account_id,currency_code) column (s) reference a foreign key but they are not part of an index.
+This may trigger full table scans whenever parent table is modified so you are highly advised to
+create an index that covers these columns.
