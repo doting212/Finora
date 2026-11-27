@@ -2,7 +2,6 @@ package com.yehor.finora.ui.recurring
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,12 +22,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
+import com.yehor.finora.designsystem.component.button.SoftButton
+import com.yehor.finora.designsystem.component.display.BannerTone
+import com.yehor.finora.designsystem.component.display.EmptyState
+import com.yehor.finora.designsystem.component.display.StatusBanner
+import com.yehor.finora.designsystem.component.list.FinoraDivider
+import com.yehor.finora.designsystem.component.navigation.TopBar
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
 import com.yehor.finora.domain.category.Category
@@ -44,25 +49,16 @@ import com.yehor.finora.domain.recurring.RecurringSchedule
 import com.yehor.finora.domain.recurring.ScheduleDisplayState
 import com.yehor.finora.domain.recurring.ScheduleStatus
 import com.yehor.finora.designsystem.icon.AppIcons
-import com.yehor.finora.designsystem.component.button.PrimaryButton
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.yehor.finora.ui.navigation.BindShellFab
 import com.yehor.finora.ui.navigation.ShellFabClearance
 import com.yehor.finora.designsystem.component.display.AmountText
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
-import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.theme.AmountStyle
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.domain.analytics.UpcomingOccurrences
-import com.yehor.finora.ui.common.OrganizeTopBar
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import com.yehor.finora.designsystem.theme.PillShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import java.time.temporal.ChronoUnit
@@ -70,6 +66,7 @@ import com.yehor.finora.ui.common.ColorPalette
 import com.yehor.finora.ui.common.IconBadge
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import java.time.LocalDate
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 @Composable
 fun RecurringScreen(
@@ -97,10 +94,17 @@ fun RecurringContent(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { OrganizeTopBar(stringResource(R.string.more_recurring), onBack) },
+        topBar = { TopBar(stringResource(R.string.more_recurring), onBack) },
     ) { padding ->
         if (isEmpty) {
-            RecurringEmptyState(onAdd, Modifier.fillMaxSize().padding(padding).padding(18.dp))
+            EmptyState(
+                icon = AppIcons.Recurring,
+                title = stringResource(R.string.recurring_empty_title),
+                body = stringResource(R.string.recurring_empty_body),
+                modifier = Modifier.padding(padding).padding(bottom = shellBottomPadding),
+                actionLabel = stringResource(R.string.recurring_empty_cta),
+                onAction = onAdd,
+            )
         } else {
             val blocked = RecurringListLogic.blockedCount(sections)
             val totals = remember(sections.active, today) {
@@ -113,7 +117,7 @@ fun RecurringContent(
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
                 state = listState,
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 8.dp + ShellFabClearance),
+                contentPadding = PaddingValues(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 8.dp, bottom = shellBottomPadding + 8.dp + ShellFabClearance),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (blocked > 0) {
@@ -175,47 +179,12 @@ private fun NextThirtyDaysFigure(labelRes: Int, amount: String, color: Color, mo
 
 @Composable
 private fun RecurringAttentionBanner(count: Int, modifier: Modifier = Modifier) {
-    RecurringCard(modifier, color = MaterialTheme.colorScheme.errorContainer) {
-        Row(
-            Modifier.padding(16.dp).semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(AppIcons.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-            Text(
-                pluralStringResource(R.plurals.recurring_attention_banner, count, count),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecurringEmptyState(onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        GroupedCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.fillMaxWidth().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                RoundIcon(AppIcons.Recurring, MaterialTheme.colorScheme.primary, size = 64.dp)
-                Text(
-                    stringResource(R.string.recurring_empty_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    stringResource(R.string.recurring_empty_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                PrimaryButton(stringResource(R.string.recurring_empty_cta), onAdd)
-            }
-        }
-    }
+    StatusBanner(
+        pluralStringResource(R.plurals.recurring_attention_banner, count, count),
+        modifier.semantics(mergeDescendants = true) {},
+        tone = BannerTone.Error,
+        icon = AppIcons.Warning,
+    )
 }
 
 /** A titled [GroupedCard] with one [RecurringListRow] per schedule. */
@@ -231,7 +200,7 @@ private fun RecurringGroup(
         SectionHeader(stringResource(titleRes))
         GroupedCard(Modifier.fillMaxWidth()) {
             rows.forEachIndexed { index, row ->
-                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                if (index > 0) FinoraDivider(start = 14.dp, end = 14.dp)
                 RecurringListRow(row, today, onOpen)
             }
         }
@@ -268,7 +237,7 @@ internal fun RecurringListRow(
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
+                    AmountText(
                         signed,
                         style = AmountStyle,
                         color = if (row.state == ScheduleDisplayState.ACTIVE) {
@@ -276,7 +245,7 @@ internal fun RecurringListRow(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        maxLines = 1,
+                        animate = false,
                     )
                     val date = (line as? StatusLine.Next)?.date ?: (line as? StatusLine.Ended)?.date
                     if (isBlocked) {
@@ -305,30 +274,12 @@ internal fun RecurringListRow(
     )
     if (paused) {
         // Resuming can need a choice about the occurrences that came due, which the detail screen offers.
-        ResumeChip(onClick = { onOpen(schedule.id) }, modifier = Modifier.padding(end = 10.dp))
+        SoftButton(
+            stringResource(R.string.recurring_action_resume),
+            onClick = { onOpen(schedule.id) },
+            modifier = Modifier.padding(end = 10.dp),
+        )
     }
-    }
-}
-
-@Composable
-private fun ResumeChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.heightIn(min = 48.dp).clip(PillShape).clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), PillShape)
-                .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.recurring_action_resume),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Icon(AppIcons.Next, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-        }
     }
 }
 

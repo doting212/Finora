@@ -14,20 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +42,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yehor.finora.designsystem.component.button.TextAction
+import com.yehor.finora.designsystem.component.dialog.FinoraAlert
+import com.yehor.finora.designsystem.component.display.FinoraBadge
+import com.yehor.finora.designsystem.component.display.StatusBanner
+import com.yehor.finora.designsystem.component.list.FinoraDivider
+import com.yehor.finora.designsystem.component.list.RoundIcon
+import com.yehor.finora.designsystem.component.list.TileIconShape
 import com.yehor.finora.R
+import com.yehor.finora.designsystem.component.navigation.TopBar
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountDetail
 import com.yehor.finora.domain.account.AccountType
@@ -61,6 +64,9 @@ import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.designsystem.chart.WaveChart
 import com.yehor.finora.designsystem.component.button.RoundIconButton
 import com.yehor.finora.designsystem.component.list.GroupedCard
+import com.yehor.finora.designsystem.component.display.EmptyCard
+import com.yehor.finora.designsystem.component.list.SectionHeader
+import com.yehor.finora.designsystem.component.button.QuickAction
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
 import com.yehor.finora.designsystem.theme.finance
@@ -72,6 +78,7 @@ import com.yehor.finora.ui.common.TransactionRow
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import java.text.DateFormat
 import java.util.Date
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 internal fun formatDate(millis: Long): String =
     DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(millis))
@@ -115,22 +122,14 @@ fun AccountDetailScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountDetailLoading(onBack: () -> Unit) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.account_detail_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(AppIcons.Back, contentDescription = stringResource(R.string.navigate_back))
-                    }
-                },
-            )
+            TopBar(stringResource(R.string.account_detail_title), onBack)
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().padding(padding).padding(bottom = shellBottomPadding), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
     }
@@ -211,109 +210,66 @@ internal fun AccountDetailContent(
                 }
             }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = FinoraSpacing.screen, vertical = 12.dp).padding(bottom = shellBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 AccountHeaderCard(detail, archived, state.trend)
 
                 if (archived) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.account_detail_archived_banner),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { onSetArchived(false) }) {
-                                Text(stringResource(R.string.action_unarchive))
-                            }
-                        }
-                    }
+                    StatusBanner(
+                        stringResource(R.string.account_detail_archived_banner),
+                        action = { TextAction(stringResource(R.string.action_unarchive), onClick = { onSetArchived(false) }) },
+                    )
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    AccountRoundAction(
-                        label = stringResource(R.string.transaction_kind_expense),
-                        icon = AppIcons.Remove,
-                        enabled = !archived,
+                // Same actions row as the Dashboard's.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    QuickAction(
+                        stringResource(R.string.transaction_kind_expense),
+                        AppIcons.Expense,
                         onClick = { onAddExpense(account.id) },
                         modifier = Modifier.weight(1f),
-                    )
-                    AccountRoundAction(
-                        label = stringResource(R.string.transaction_kind_income),
-                        icon = AppIcons.Add,
+                        primary = true,
                         enabled = !archived,
+                    )
+                    QuickAction(
+                        stringResource(R.string.transaction_kind_income),
+                        AppIcons.Income,
                         onClick = { onAddIncome(account.id) },
                         modifier = Modifier.weight(1f),
-                    )
-                    AccountRoundAction(
-                        label = stringResource(R.string.account_detail_transfer),
-                        icon = AppIcons.Transfer,
                         enabled = !archived,
+                    )
+                    QuickAction(
+                        stringResource(R.string.account_detail_transfer),
+                        AppIcons.Transfer,
                         onClick = { onTransfer(account.id) },
                         modifier = Modifier.weight(1f),
+                        enabled = !archived,
                     )
-                    AccountRoundAction(
-                        label = stringResource(R.string.action_statistics),
-                        icon = AppIcons.NavStatistics,
+                    QuickAction(
+                        stringResource(R.string.action_statistics),
+                        AppIcons.NavStatistics,
                         onClick = { onOpenStatistics(account.id) },
                         modifier = Modifier.weight(1f),
                     )
                 }
 
                 val hasTransactions = state.recentTransactions.isNotEmpty()
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
+                // Same section as the Dashboard's recent list: small-caps header, one card, no dividers.
+                Column {
+                    SectionHeader(
                         stringResource(R.string.account_detail_recent_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f).semantics { heading() },
+                        Modifier.semantics { heading() },
+                        actionLabel = if (hasTransactions) stringResource(R.string.dashboard_see_all) else null,
+                        onAction = { onShowAllTransactions(account.id) },
                     )
-                    if (hasTransactions) {
-                        TextButton(onClick = { onShowAllTransactions(account.id) }) {
-                            Text(stringResource(R.string.dashboard_see_all))
-                        }
-                    }
-                }
-                GroupedCard(Modifier.fillMaxWidth()) {
                     if (!hasTransactions) {
-                        Row(
-                            Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                AppIcons.Calendar,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(IconSize.Medium),
-                            )
-                            Text(
-                                stringResource(R.string.account_detail_history_placeholder),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        EmptyCard(stringResource(R.string.account_detail_history_placeholder), icon = AppIcons.Calendar)
                     } else {
-                        state.recentTransactions.forEachIndexed { index, item ->
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    Modifier.padding(horizontal = 14.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                )
+                        GroupedCard(Modifier.fillMaxWidth()) {
+                            state.recentTransactions.forEach { item ->
+                                TransactionRow(item = item, onClick = { onOpenTransaction(item) })
                             }
-                            TransactionRow(item = item, onClick = { onOpenTransaction(item) })
                         }
                     }
                 }
@@ -322,15 +278,18 @@ internal fun AccountDetailContent(
     }
 
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.account_delete_title)) },
-            text = {
+        FinoraAlert(
+            title = stringResource(R.string.account_delete_title),
+            onConfirm = { confirmDelete = false; onDelete() },
+            onDismiss = { confirmDelete = false },
+            confirmLabel = stringResource(R.string.action_delete),
+            destructive = true,
+            body = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.transactionCount == 0) {
-                        Text(stringResource(R.string.account_delete_body))
+                        AlertParagraph(stringResource(R.string.account_delete_body))
                     } else {
-                        Text(
+                        AlertParagraph(
                             pluralStringResource(
                                 R.plurals.account_delete_body_with_transactions,
                                 state.transactionCount, state.transactionCount,
@@ -338,7 +297,7 @@ internal fun AccountDetailContent(
                         )
                     }
                     if (state.scheduleCount > 0) {
-                        Text(
+                        AlertParagraph(
                             pluralStringResource(
                                 R.plurals.account_delete_schedules,
                                 state.scheduleCount, state.scheduleCount,
@@ -347,37 +306,23 @@ internal fun AccountDetailContent(
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { confirmDelete = false; onDelete() }) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
         )
     }
     if (confirmArchive) {
         val balanceText = (detail.balance as? Balance.Value)?.money?.format()
             ?: stringResource(R.string.accounts_balance_overflow)
-        AlertDialog(
-            onDismissRequest = { confirmArchive = false },
-            title = { Text(stringResource(R.string.account_archive_title)) },
-            text = {
+        FinoraAlert(
+            title = stringResource(R.string.account_archive_title),
+            onConfirm = { confirmArchive = false; onSetArchived(true) },
+            onDismiss = { confirmArchive = false },
+            confirmLabel = stringResource(R.string.action_archive),
+            body = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.account_archive_body, balanceText))
+                    AlertParagraph(stringResource(R.string.account_archive_body, balanceText))
                     if (state.scheduleCount > 0) {
-                        Text(stringResource(R.string.account_archive_schedules_note))
+                        AlertParagraph(stringResource(R.string.account_archive_schedules_note))
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmArchive = false; onSetArchived(true) }) {
-                    Text(stringResource(R.string.action_archive))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmArchive = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -399,19 +344,20 @@ private fun AccountHeaderCard(detail: AccountDetail, archived: Boolean, trend: A
             .padding(20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                Modifier.size(36.dp).background(tint.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(IconCatalog.get(account.icon), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-            }
+            RoundIcon(
+                IconCatalog.get(account.icon),
+                tint,
+                size = 36.dp,
+                container = tint.copy(alpha = 0.18f),
+                shape = TileIconShape,
+            )
             Text(
                 "${stringResource(account.type.labelRes())} · ${account.currency.code}".uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (archived) AccountPill(stringResource(R.string.account_status_archived))
+            if (archived) FinoraBadge(stringResource(R.string.account_status_archived))
         }
         Text(
             stringResource(R.string.account_detail_balance),
@@ -488,4 +434,10 @@ private fun AccountDetailPreviewContent(dark: Boolean, archived: Boolean) {
             onShowAllTransactions = {}, onOpenStatistics = {}, onSetArchived = {}, onDelete = {},
         )
     }
+}
+
+/** Body paragraph of an alert, styled like [FinoraAlert]'s own `text`. */
+@Composable
+private fun AlertParagraph(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -1,9 +1,12 @@
 package com.yehor.finora.ui.analytics
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,15 +43,20 @@ import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.RoundIconButton
 import com.yehor.finora.designsystem.component.display.AmountText
 import com.yehor.finora.designsystem.component.input.SegmentedPill
+import com.yehor.finora.designsystem.component.sheet.DateRangeResult
 import com.yehor.finora.designsystem.component.sheet.RangeWheelsSheet
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.designsystem.theme.SpaceGrotesk
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.money.Estimate
+import com.yehor.finora.ui.common.AccountsPill
+import com.yehor.finora.ui.common.AccountsSheet
+import com.yehor.finora.ui.common.dateRange
 import com.yehor.finora.ui.navigation.LocalOpenMore
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -58,14 +67,18 @@ import java.util.Locale
 /** "FINORA" wordmark and the round ⋯ that opens the More sheet. No search on Home. */
 @Composable
 internal fun HomeTopBar(modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier
+        .fillMaxWidth()
+        .padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             stringResource(R.string.app_name).uppercase(),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
         )
         RoundIconButton(AppIcons.NavMore, stringResource(R.string.nav_more), LocalOpenMore.current)
     }
@@ -77,13 +90,13 @@ internal fun HomePeriodControls(
     period: HomePeriod,
     today: LocalDate,
     accounts: List<Account>,
-    selectedAccountIds: Set<Long>,
+    excludedAccountIds: Set<Long>,
     onMode: (HomeMode) -> Unit,
     onRange: (YearMonth, YearMonth) -> Unit,
-    onToggleAccount: (Long) -> Unit,
-    onClearAccounts: () -> Unit,
+    onAccountsChange: (Set<Long>) -> Unit,
 ) {
     var showRange by rememberSaveable { mutableStateOf(false) }
+    var showAccounts by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SegmentedPill(
             options = listOf(stringResource(R.string.home_days), stringResource(R.string.home_months)),
@@ -91,28 +104,33 @@ internal fun HomePeriodControls(
             onSelect = { onMode(HomeMode.entries[it]) },
         )
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HomeChip(homeChipLabel(period), onClick = { showRange = true }, clickLabel = stringResource(R.string.range_title))
             if (accounts.size > 1) {
-                AccountSelector(
-                    accounts = accounts,
-                    selectedAccountIds = selectedAccountIds,
-                    onToggleAccount = onToggleAccount,
-                    onClearSelection = onClearAccounts,
-                )
+                AccountsPill(accounts, excludedAccountIds, onClick = { showAccounts = true })
             }
         }
+    }
+
+    if (showAccounts) {
+        AccountsSheet(
+            accounts = accounts,
+            excluded = excludedAccountIds,
+            onChange = onAccountsChange,
+            onDismiss = { showAccounts = false },
+        )
     }
 
     if (showRange) {
         val current = HomePeriod.current(period.mode, today)
         val quick = stringResource(if (period.mode == HomeMode.DAYS) R.string.period_this_month else R.string.period_this_year)
         RangeWheelsSheet(
-            initialFrom = period.from,
-            initialTo = period.sheetTo(today),
+            initial = DateRangeResult.Months(period.from, period.sheetTo(today)),
             today = today,
             earliest = null,
             quickOptions = listOf(
@@ -121,9 +139,11 @@ internal fun HomePeriodControls(
                     onRange(current.from, current.to)
                 },
             ),
-            onConfirm = { from, to ->
-                showRange = false
-                onRange(from, to)
+            onConfirm = { result ->
+                if (result is DateRangeResult.Months) {
+                    showRange = false
+                    onRange(result.from, result.to)
+                }
             },
             onDismiss = { showRange = false },
         )
@@ -134,14 +154,20 @@ internal fun HomePeriodControls(
 @Composable
 private fun HomeChip(label: String, onClick: () -> Unit, clickLabel: String) {
     val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Box(
-        Modifier.heightIn(min = 48.dp).clip(PillShape).clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick),
+        Modifier
+            .heightIn(min = 48.dp)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClickLabel = clickLabel, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             Modifier
+                .pressScale(interaction)
+                .clip(PillShape)
                 .background(scheme.surfaceContainerHigh, PillShape)
                 .border(hairline(MaterialTheme.finance.isDark), PillShape)
+                .indication(interaction, LocalIndication.current)
                 .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -196,9 +222,18 @@ internal fun HomeHero(period: HomePeriod, today: LocalDate, chart: HomeChart?, o
                 val outAt = line.lastIndexOf(outText)
                 if (outAt >= 0) addStyle(SpanStyle(color = finance.negative), outAt, outAt + outText.length)
             }
+            val inOutInteraction = remember { MutableInteractionSource() }
             Box(
-                Modifier.padding(top = 2.dp).heightIn(min = 48.dp).clip(PillShape)
-                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.home_open_transactions), onClick = onOpenTransactions),
+                Modifier
+                    .padding(top = 2.dp)
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        interactionSource = inOutInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.home_open_transactions),
+                        onClick = onOpenTransactions
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -208,7 +243,10 @@ internal fun HomeHero(period: HomePeriod, today: LocalDate, chart: HomeChart?, o
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        .pressScale(inOutInteraction)
+                        .clip(PillShape)
                         .background(scheme.primary.copy(alpha = 0.10f), PillShape)
+                        .indication(inOutInteraction, LocalIndication.current)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
@@ -216,7 +254,8 @@ internal fun HomeHero(period: HomePeriod, today: LocalDate, chart: HomeChart?, o
     }
 }
 
-private val HeroStyle
+/** The big number of the Home, Statistics and account heroes. */
+internal val HeroStyle
     @Composable get() = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 48.sp)
 
 /** "+1240.00" / "−310.50", prefixed "≈ " when converted. The currency symbol is drawn separately. */
@@ -240,7 +279,10 @@ private fun HomePeriod.span(): HomeSpan = when {
 
 private fun rangeText(period: HomePeriod, locale: Locale): String {
     val short = DateTimeFormatter.ofPattern("LLL yyyy", locale)
-    return "${period.from.format(short).capitalized(locale)} – ${period.to.format(short).capitalized(locale)}"
+    return dateRange(
+        period.from.format(short).capitalized(locale),
+        period.to.format(short).capitalized(locale)
+    )
 }
 
 /** Chip text: "November 2026", "2026" or "Nov 2025 – Feb 2026". */

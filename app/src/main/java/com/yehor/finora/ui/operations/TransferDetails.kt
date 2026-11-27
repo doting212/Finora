@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.dp
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.PrimaryButton
 import com.yehor.finora.designsystem.component.button.RoundIconButton
+import com.yehor.finora.designsystem.component.input.SmallPill
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.domain.category.CategoryTree
@@ -100,7 +102,7 @@ internal fun ColumnScope.TransferDetailsBody(
             supportingIsError = sameAccounts || sourceNoteIsError,
             onClick = { pickers.side = AccountSide.SOURCE },
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         val (destNote, destNoteIsError) = accountSupporting(
             archived = dest?.status == AccountStatus.ARCHIVED,
             balance = destBalance,
@@ -122,7 +124,7 @@ internal fun ColumnScope.TransferDetailsBody(
                 {
                     // Typing the received amount on the keypad unlinks it from the sent one.
                     SmallPill(
-                        text = stringResource(R.string.editor_different_amount),
+                        label = stringResource(R.string.editor_different_amount),
                         onClick = {
                             onTargetChange(TransferTarget.RECEIVED)
                             onStageChange(EditorStage.AMOUNT)
@@ -135,7 +137,7 @@ internal fun ColumnScope.TransferDetailsBody(
             },
         )
         if (showReceiveRow) {
-            ShelfDivider()
+            FinoraDivider(start = 62.dp, end = 14.dp)
             ShelfRow(
                 icon = { ShelfIcon(AppIcons.Currency) },
                 label = theyReceive,
@@ -148,7 +150,7 @@ internal fun ColumnScope.TransferDetailsBody(
                 trailing = {
                     if (showRelink) {
                         SmallPill(
-                            text = stringResource(R.string.txn_transfer_same_amount),
+                            label = stringResource(R.string.txn_transfer_same_amount),
                             onClick = {
                                 actions.onRelinkReceived()
                                 onTargetChange(TransferTarget.SENT)
@@ -163,7 +165,7 @@ internal fun ColumnScope.TransferDetailsBody(
                 },
             )
         }
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         CategoryShelfRow(
             tree = tree,
             categoryType = CategoryType.TRANSFER,
@@ -172,7 +174,7 @@ internal fun ColumnScope.TransferDetailsBody(
             showError = TransferDraftError.CATEGORY_MISSING in state.errors && state.sentText.isNotBlank(),
             onClick = { pickers.category = true },
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         DateShelfRow(
             date = state.date,
             time = state.time,
@@ -181,7 +183,7 @@ internal fun ColumnScope.TransferDetailsBody(
             onDateChange = actions.onDateChange,
             onTimeChange = actions.onTimeChange,
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         NoteShelfRow(
             label = stringResource(R.string.transaction_form_description),
             hint = stringResource(R.string.txn_transfer_note_hint),
@@ -189,7 +191,7 @@ internal fun ColumnScope.TransferDetailsBody(
             isTooLong = TransferDraftError.DESCRIPTION_TOO_LONG in state.errors,
             onChange = actions.onDescriptionChange,
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         TagsShelfRow(
             allTags = state.allTags,
             selectedTagIds = state.selectedTagIds,

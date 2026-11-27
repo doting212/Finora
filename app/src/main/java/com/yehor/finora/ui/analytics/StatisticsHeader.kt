@@ -1,31 +1,25 @@
 package com.yehor.finora.ui.analytics
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,19 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yehor.finora.R
@@ -57,14 +46,17 @@ import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.component.list.SectionHeader
+import com.yehor.finora.designsystem.component.list.SwitchRow
+import com.yehor.finora.designsystem.component.sheet.DateRangeResult
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
 import com.yehor.finora.designsystem.component.sheet.RangeWheelsSheet
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
-import com.yehor.finora.designsystem.motion.rememberReduceMotion
+import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
+import com.yehor.finora.designsystem.theme.textAccent
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.analytics.Cell
 import com.yehor.finora.domain.analytics.Delta
@@ -72,19 +64,20 @@ import com.yehor.finora.domain.analytics.Measure
 import com.yehor.finora.domain.analytics.PeriodKind
 import com.yehor.finora.domain.analytics.PeriodState
 import com.yehor.finora.domain.analytics.ResolvedPeriod
-import com.yehor.finora.ui.common.ColorPalette
-import com.yehor.finora.ui.common.DateRangePickerDialog
-import com.yehor.finora.ui.common.IconBadge
+import com.yehor.finora.ui.common.AccountChecklist
 import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * "Statistics" and the ☰ button that opens the account filter and Compare switch. [onBack] adds the
+ * "Statistics" and the ☰ button that opens the account filter and Compare switch (null [onOptions] keeps its
+ * 48dp room empty). [onBack] adds the
  * back button of a preset sub-screen before the title.
  */
 @Composable
 internal fun StatsTopBar(onOptions: (() -> Unit)?, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier
+        .fillMaxWidth()
+        .padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             RoundIconButton(AppIcons.Back, stringResource(R.string.navigate_back), onBack)
             Spacer(Modifier.width(8.dp))
@@ -94,68 +87,28 @@ internal fun StatsTopBar(onOptions: (() -> Unit)?, modifier: Modifier = Modifier
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
         )
-        if (onOptions != null) RoundIconButton(AppIcons.Filter, stringResource(R.string.stats_options), onOptions)
+        // Without options an empty 48dp box keeps the row as tall as with the button, so tabs do not shift.
+        if (onOptions != null) {
+            RoundIconButton(AppIcons.Filter, stringResource(R.string.stats_options), onOptions)
+        } else {
+            Spacer(Modifier.size(48.dp))
+        }
     }
 }
 
-/** Text tabs; a mint underline slides to the selected one. */
+/** Expenses | Income | Tags | Accounts as a full-width segmented pill. */
 @Composable
 internal fun StatsTabs(selected: StatsTab, onSelect: (StatsTab) -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-    val reduceMotion = rememberReduceMotion()
-    val bounds = remember { mutableStateMapOf<StatsTab, Pair<Dp, Dp>>() }
-    Box(modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(scheme.outlineVariant.copy(alpha = 0.4f)),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            StatsTab.entries.forEach { tab ->
-                val isSelected = tab == selected
-                Box(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) })
-                        .onPlaced { coordinates ->
-                            with(density) {
-                                bounds[tab] = coordinates.positionInParent().x.toDp() to coordinates.size.width.toDp()
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(tab.titleRes()),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        val target = bounds[selected]
-        if (target != null) {
-            val spec = if (reduceMotion) snap<Dp>() else androidx.compose.animation.core.spring(stiffness = 500f)
-            val x = animateDpAsState(target.first, spec, label = "tabX")
-            val w = animateDpAsState(target.second, spec, label = "tabW")
-            // Slide and stretch are read in layout only: the spring never recomposes the header.
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .layout { measurable, _ ->
-                        val p = measurable.measure(Constraints.fixed(w.value.roundToPx(), 3.dp.roundToPx()))
-                        layout(p.width, p.height) { p.place(x.value.roundToPx(), 0) }
-                    }
-                    .background(scheme.primary, RoundedCornerShape(3.dp)),
-            )
-        }
-    }
+    SegmentedPill(
+        options = StatsTab.entries.map { stringResource(it.titleRes()) },
+        selected = selected.ordinal,
+        onSelect = { onSelect(StatsTab.entries[it]) },
+        modifier = modifier,
+    )
 }
 
 private fun StatsTab.titleRes(): Int = when (this) {
@@ -169,7 +122,7 @@ private val PeriodSegments = listOf(PeriodKind.WEEK, PeriodKind.MONTH, PeriodKin
 
 /**
  * Week | Month | Year (nothing selected for Today and custom ranges) and the `‹ name ▾ ›` stepper.
- * The name opens the range wheels with "Today" and "Custom days" quick options.
+ * The name opens the range wheels with a "Today" quick option and exact dates.
  */
 @Composable
 internal fun StatsPeriodBlock(
@@ -184,7 +137,6 @@ internal fun StatsPeriodBlock(
     modifier: Modifier = Modifier,
 ) {
     var showRange by rememberSaveable { mutableStateOf(false) }
-    var showPicker by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SegmentedPill(
             options = listOf(
@@ -198,11 +150,19 @@ internal fun StatsPeriodBlock(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RoundIconButton(AppIcons.Previous, stringResource(R.string.analytics_period_previous), { onShift(-1) })
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .heightIn(min = 48.dp)
-                        .clip(PillShape)
-                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.range_title)) { showRange = true }
+                        .pressScale(interaction)
+                        // 24dp corners equal the pill at one line but do not grow when the label wraps to two.
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.range_title)
+                        ) { showRange = true }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -211,7 +171,8 @@ internal fun StatsPeriodBlock(
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -234,10 +195,8 @@ internal fun StatsPeriodBlock(
 
     if (showRange) {
         val todayText = stringResource(R.string.period_today)
-        val customText = stringResource(R.string.stats_custom_days)
         RangeWheelsSheet(
-            initialFrom = YearMonth.from(period.fromDate),
-            initialTo = YearMonth.from(minOf(period.toDateInclusive, today)),
+            initial = periodRangeInitial(state, period, today),
             today = today,
             earliest = null,
             quickOptions = listOf(
@@ -245,29 +204,27 @@ internal fun StatsPeriodBlock(
                     showRange = false
                     onSelect(PeriodKind.TODAY)
                 },
-                customText to {
-                    showRange = false
-                    showPicker = true
-                },
             ),
-            onConfirm = { from, to ->
+            onConfirm = { result ->
                 showRange = false
-                onMonths(from, to)
+                when (result) {
+                    is DateRangeResult.Months -> onMonths(result.from, result.to)
+                    is DateRangeResult.Days -> onCustom(result.start, result.end)
+                }
             },
             onDismiss = { showRange = false },
+            showExactDates = true,
         )
     }
-    if (showPicker) {
-        DateRangePickerDialog(
-            initialStart = period.fromDate,
-            initialEnd = period.toDateInclusive,
-            onDismiss = { showPicker = false },
-            onConfirm = { start, end ->
-                showPicker = false
-                onCustom(start, end)
-            },
-            maxDate = today,
-        )
+}
+
+/** Range sheet start value: the exact days of a custom period, otherwise the months it covers. */
+internal fun periodRangeInitial(state: PeriodState, period: ResolvedPeriod, today: LocalDate): DateRangeResult {
+    val end = minOf(period.toDateInclusive, today)
+    return if (state.kind == PeriodKind.CUSTOM) {
+        DateRangeResult.Days(period.fromDate, end)
+    } else {
+        DateRangeResult.Months(YearMonth.from(period.fromDate), YearMonth.from(end))
     }
 }
 
@@ -275,9 +232,8 @@ internal fun StatsPeriodBlock(
 @Composable
 internal fun StatsOptionsSheet(
     accounts: List<Account>,
-    selectedAccountIds: Set<Long>,
-    onToggleAccount: (Long) -> Unit,
-    onClearAccounts: () -> Unit,
+    excludedAccountIds: Set<Long>,
+    onAccountsChange: (Set<Long>) -> Unit,
     compare: Boolean,
     previousLabel: String?,
     onCompare: ((Boolean) -> Unit)?,
@@ -285,7 +241,9 @@ internal fun StatsOptionsSheet(
     onFilter: (() -> Unit)? = null,
 ) {
     FinoraSheet(onDismiss = onDismiss) {
-        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onFilter != null) {
                 GroupedCard {
                     ListRow(
@@ -299,47 +257,18 @@ internal fun StatsOptionsSheet(
             }
             if (onCompare != null) {
                 GroupedCard {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .clickable(role = Role.Switch) { onCompare(!compare) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.stats_compare), style = MaterialTheme.typography.bodyLarge)
-                            if (previousLabel != null) {
-                                Text(
-                                    stringResource(R.string.stats_compare_previous, previousLabel),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Switch(checked = compare, onCheckedChange = null)
-                    }
+                    SwitchRow(
+                        title = stringResource(R.string.stats_compare),
+                        checked = compare,
+                        onCheckedChange = onCompare,
+                        subtitle = previousLabel?.let { stringResource(R.string.stats_compare_previous, it) },
+                    )
                 }
             }
             if (accounts.isNotEmpty()) {
                 SectionHeader(stringResource(R.string.stats_tab_accounts))
                 GroupedCard {
-                    ListRow(
-                        icon = { Box(Modifier.size(36.dp)) },
-                        title = stringResource(R.string.filter_all_accounts_selected),
-                        subtitle = null,
-                        trailing = { Checkbox(checked = selectedAccountIds.isEmpty(), onCheckedChange = null) },
-                        onClick = onClearAccounts,
-                    )
-                    accounts.forEach { account ->
-                        ListRow(
-                            icon = { IconBadge(account.icon, account.color, ColorPalette.ACCOUNT_DEFAULT, size = 36) },
-                            title = account.name,
-                            subtitle = null,
-                            trailing = { Checkbox(checked = account.id in selectedAccountIds, onCheckedChange = null) },
-                            onClick = { onToggleAccount(account.id) },
-                        )
-                    }
+                    AccountChecklist(accounts, excludedAccountIds, onAccountsChange)
                 }
             }
         }
@@ -361,7 +290,9 @@ internal fun StatsHero(
     val scheme = MaterialTheme.colorScheme
     val finance = MaterialTheme.finance
     val locale = LocalConfiguration.current.locales[0]
-    Column(modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier
+        .fillMaxWidth()
+        .padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             heroLabel(measure, state, period, today).uppercase(locale),
             style = MaterialTheme.typography.labelSmall,
@@ -374,7 +305,7 @@ internal fun StatsHero(
             val converted = total.estimate?.basis?.usesConversion == true && !total.overflowed
             AmountText(
                 (if (converted) "≈ " else "") + cellText(total),
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 48.sp),
+                style = HeroStyle,
                 color = scheme.onSurface,
             )
             if (total.partial) {
@@ -382,7 +313,9 @@ internal fun StatsHero(
                     AppIcons.Warning,
                     contentDescription = stringResource(R.string.analytics_partial_warning),
                     tint = scheme.error,
-                    modifier = Modifier.padding(start = 6.dp).size(20.dp),
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .size(20.dp),
                 )
             }
         }
@@ -392,7 +325,7 @@ internal fun StatsHero(
                 text,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = tint,
+                color = MaterialTheme.textAccent(tint, scheme.surface, 0.10f),
                 modifier = Modifier
                     .padding(top = 8.dp)
                     .background(tint.copy(alpha = 0.10f), PillShape)

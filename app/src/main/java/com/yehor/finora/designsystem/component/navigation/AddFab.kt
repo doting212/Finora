@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -39,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,7 +54,7 @@ import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.designsystem.theme.finance
 import kotlinx.coroutines.delay
 
-data class SpeedDialItem(val label: String, val icon: ImageVector, val onClick: () -> Unit, val primary: Boolean)
+data class SpeedDialItem(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
 private const val STAGGER_MS = 50L
 
@@ -101,7 +100,11 @@ fun AddFab(
                     .fillMaxSize()
                     .graphicsLayer { alpha = scrim.value }
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggle),
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onToggle
+                    ),
             )
         }
 
@@ -137,16 +140,9 @@ private fun Fab(mode: FabMode, open: Boolean, label: String, reduce: Boolean, on
         animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
         label = "fabRotation",
     )
-    val container by animateColorAsState(
-        if (open) scheme.surfaceContainerHighest else scheme.primaryContainer,
-        animationSpec = if (reduce) snap() else spring(),
-        label = "fabBg",
-    )
-    val content by animateColorAsState(
-        if (open) scheme.onSurface else MaterialTheme.finance.onMint,
-        animationSpec = if (reduce) snap() else spring(),
-        label = "fabFg",
-    )
+    // Stays mint while open: the X is the selected, active control of the dial.
+    val container = scheme.primaryContainer
+    val content = MaterialTheme.finance.onMint
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
@@ -158,10 +154,22 @@ private fun Fab(mode: FabMode, open: Boolean, label: String, reduce: Boolean, on
                 scaleX = 1f - 0.6f * coerced
                 scaleY = 1f - 0.6f * coerced
             }
-            .shadow(if (open) 0.dp else 8.dp, PillShape, spotColor = MaterialTheme.finance.accentGlow)
+            .shadow(
+                if (open) 0.dp else 8.dp,
+                PillShape,
+                spotColor = MaterialTheme.finance.accentGlow
+            )
             .heightIn(min = AddFabHeightDp.dp)
-            .background(container, PillShape)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, enabled = mode != FabMode.HIDDEN, onClick = onClick)
+            // shadow() stops clipping at 0.dp elevation (open state), so clip explicitly to keep the ripple round.
+            .clip(PillShape)
+            .background(container)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                enabled = mode != FabMode.HIDDEN,
+                onClick = onClick
+            )
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -169,7 +177,9 @@ private fun Fab(mode: FabMode, open: Boolean, label: String, reduce: Boolean, on
             AppIcons.Add,
             contentDescription = if (mode == FabMode.EXTENDED) null else label,
             tint = content,
-            modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = rotation.value },
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer { rotationZ = rotation.value },
         )
         AnimatedVisibility(
             visible = mode == FabMode.EXTENDED,
@@ -212,7 +222,12 @@ private fun DialRow(item: SpeedDialItem, visible: Boolean, delayMs: Long, reduce
                 scaleX = 0.8f + 0.2f * progress
                 scaleY = 0.8f + 0.2f * progress
             }
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -227,13 +242,13 @@ private fun DialRow(item: SpeedDialItem, visible: Boolean, delayMs: Long, reduce
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .background(if (item.primary) scheme.primaryContainer else scheme.surfaceContainerHighest, CircleShape),
+                .background(scheme.surfaceContainerHighest, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 item.icon,
                 contentDescription = null,
-                tint = if (item.primary) MaterialTheme.finance.onMint else scheme.onSurface,
+                tint = scheme.onSurface,
                 modifier = Modifier.size(20.dp),
             )
         }

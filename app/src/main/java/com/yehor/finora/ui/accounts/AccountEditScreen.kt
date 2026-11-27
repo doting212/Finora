@@ -2,20 +2,15 @@ package com.yehor.finora.ui.accounts
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,11 +33,16 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
+import com.yehor.finora.designsystem.component.sheet.DateSheet
+import com.yehor.finora.ui.common.utcDate
+import com.yehor.finora.ui.common.utcMillis
 import com.yehor.finora.designsystem.component.input.FilterPill
+import com.yehor.finora.designsystem.component.input.SmallPill
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
-import com.yehor.finora.designsystem.component.list.ListRow
 import com.yehor.finora.designsystem.component.list.SectionHeader
-import com.yehor.finora.designsystem.component.sheet.FinoraSheet
+import com.yehor.finora.designsystem.component.sheet.CurrencyPickerSheet
+import com.yehor.finora.designsystem.component.sheet.rememberCurrencyLabel
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconKeys
 import com.yehor.finora.designsystem.theme.PreviewTheme
@@ -59,14 +59,10 @@ import com.yehor.finora.ui.common.FormScreen
 import com.yehor.finora.ui.common.FormTextRow
 import com.yehor.finora.ui.common.IconBadge
 import com.yehor.finora.ui.common.IconPicker
-import com.yehor.finora.ui.common.SingleDateDialog
 import com.yehor.finora.ui.common.errorOutline
-import com.yehor.finora.ui.operations.FilterSearchField
-import com.yehor.finora.ui.operations.ShelfDivider
 import com.yehor.finora.ui.operations.ShelfIcon
 import com.yehor.finora.ui.operations.ShelfRow
 import com.yehor.finora.ui.operations.ShelfValue
-import com.yehor.finora.ui.operations.SmallPill
 import java.time.ZoneOffset
 
 @Composable
@@ -162,7 +158,7 @@ internal fun AccountEditContent(
         SectionHeader(stringResource(R.string.picker_icon) + " · " + stringResource(R.string.picker_color), Modifier.padding(top = 8.dp))
         GroupedCard(Modifier.fillMaxWidth()) {
             IconPicker(IconKeys.accountGroups, state.icon, state.color, ColorPalette.ACCOUNT_DEFAULT, onIcon)
-            ShelfDivider()
+            FinoraDivider(start = 62.dp, end = 14.dp)
             Column(Modifier.padding(14.dp)) {
                 Text(
                     stringResource(R.string.picker_color),
@@ -183,7 +179,7 @@ internal fun AccountEditContent(
     }
 
     if (showCurrencies) {
-        CurrencySheet(
+        CurrencyPickerSheet(
             selected = state.currency,
             onSelect = { onCurrency(it); showCurrencies = false },
             onDismiss = { showCurrencies = false },
@@ -224,7 +220,8 @@ private fun NameGroup(
     onCurrencyClick: () -> Unit,
 ) {
     val currency = state.currency
-    val currencyText = currency?.let { "${it.code} · ${it.name}" } ?: stringResource(R.string.account_form_currency_choose)
+    val currencyLabel = rememberCurrencyLabel()
+    val currencyText = currency?.let(currencyLabel) ?: stringResource(R.string.account_form_currency_choose)
     GroupedCard(Modifier.fillMaxWidth().errorOutline(nameError != null)) {
         FormTextRow(
             icon = { IconBadge(state.icon, state.color, ColorPalette.ACCOUNT_DEFAULT, size = 40) },
@@ -236,7 +233,7 @@ private fun NameGroup(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             notes = { if (nameError != null) FieldNote(stringResource(nameError), isError = true) },
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         ShelfRow(
             icon = { ShelfIcon(if (state.isEdit) AppIcons.Lock else AppIcons.Currency) },
             label = stringResource(R.string.account_form_currency),
@@ -316,7 +313,7 @@ private fun OpeningGroup(
                 SmallPill(
                     onClick = { onAmount(AccountFormLogic.toggleSign(state.amountText)) },
                     modifier = Modifier.semantics { contentDescription = signToggleLabel },
-                    text = if (negative) "−" else "+",
+                    label = if (negative) "−" else "+",
                 )
             },
             notes = {
@@ -342,7 +339,7 @@ private fun OpeningGroup(
             },
         )
         if (showDate) {
-            ShelfDivider()
+            FinoraDivider(start = 62.dp, end = 14.dp)
             ShelfRow(
                 icon = { ShelfIcon(AppIcons.Calendar) },
                 label = stringResource(R.string.account_form_initial_date),
@@ -389,48 +386,7 @@ private fun DescriptionCard(value: String, isError: Boolean, onValueChange: (Str
     }
 }
 
-@Composable
-private fun CurrencySheet(selected: Currency?, onSelect: (Currency) -> Unit, onDismiss: () -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val matches = remember(query) {
-        val q = query.trim()
-        if (q.isEmpty()) CurrencyRegistry.all
-        else CurrencyRegistry.all.filter { it.code.contains(q, true) || it.name.contains(q, true) }
-    }
-    FinoraSheet(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxHeight(0.9f)) {
-            FilterSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(R.string.account_form_currency_search),
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            GroupedCard(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                LazyColumn {
-                    items(matches, key = { it.code }) { c ->
-                        val isSelected = c.code == selected?.code
-                        ListRow(
-                            icon = {
-                                Box(Modifier.size(width = 48.dp, height = 24.dp), contentAlignment = Alignment.CenterStart) {
-                                    Text(c.code, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                }
-                            },
-                            title = c.name,
-                            subtitle = null,
-                            trailing = {
-                                if (isSelected) Icon(AppIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            },
-                            onClick = { onSelect(c) },
-                            modifier = Modifier.semantics { this.selected = isSelected },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The Material picker works in UTC midnights; [OpeningDatePolicy] maps to and from local day starts. */
+/** The date sheet works in local dates, the policy in UTC-midnight picker millis; [OpeningDatePolicy] maps to and from local day starts. */
 @Composable
 private fun OpeningDateDialog(
     initialMillis: Long,
@@ -439,14 +395,12 @@ private fun OpeningDateDialog(
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val latestUtc = policy.toPickerUtcMidnight(latestAllowed)
-    SingleDateDialog(
-        initialUtcMillis = policy.toPickerUtcMidnight(initialMillis).coerceAtMost(latestUtc),
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= latestUtc
-        },
+    DateSheet(
+        title = stringResource(R.string.account_form_initial_date),
+        date = utcDate(policy.toPickerUtcMidnight(initialMillis)),
+        maxDate = utcDate(policy.toPickerUtcMidnight(latestAllowed)),
+        onConfirm = { onSelect(policy.fromPickerUtcMidnight(utcMillis(it))) },
         onDismiss = onDismiss,
-        onConfirm = { onSelect(policy.fromPickerUtcMidnight(it)) },
     )
 }
 

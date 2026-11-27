@@ -14,16 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,6 +39,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.PrimaryButton
+import com.yehor.finora.designsystem.component.button.QuickAction
+import com.yehor.finora.designsystem.component.display.EmptyCard
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
 import com.yehor.finora.designsystem.component.list.RoundIcon
@@ -49,6 +48,7 @@ import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.domain.analytics.UpcomingItem
@@ -58,10 +58,9 @@ import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.domain.operation.TransactionKind
 import com.yehor.finora.ui.common.TransactionRow
 import com.yehor.finora.ui.recurring.formatScheduleDate
-import java.time.YearMonth
 import kotlinx.coroutines.flow.SharedFlow
-
-private val ScreenMargin = 18.dp
+import java.time.YearMonth
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 /** Where Home can send the user. */
 data class DashboardActions(
@@ -89,8 +88,7 @@ fun DashboardScreen(
         onMode = viewModel::setHomeMode,
         onShow = viewModel::showHomePeriod,
         onRange = viewModel::setHomeRange,
-        onToggleAccount = viewModel::toggleAccount,
-        onClearAccountSelection = viewModel::clearAccountSelection,
+        onAccountsChange = viewModel::setExcludedAccounts,
         listState = listState,
     )
 }
@@ -103,27 +101,30 @@ fun DashboardContent(
     onMode: (HomeMode) -> Unit,
     onShow: (HomePeriod) -> Unit,
     onRange: (YearMonth, YearMonth) -> Unit,
-    onToggleAccount: (Long) -> Unit,
-    onClearAccountSelection: () -> Unit,
+    onAccountsChange: (Set<Long>) -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    // No FAB on Home (quick actions instead); the shell already keeps content clear of the floating bar.
+    // No FAB on Home (quick actions instead); the list keeps its last row clear of the floating bar.
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         val period = state.homePeriod
         val today = state.today
         when {
             state.loading || period == null || today == null -> Unit
             !state.hasAccounts -> Column(
-                Modifier.padding(padding).padding(horizontal = ScreenMargin),
+                Modifier
+                    .padding(padding)
+                    .padding(horizontal = FinoraSpacing.screen),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 HomeTopBar()
                 FirstAccountCard(actions.onAddAccount)
             }
             else -> LazyColumn(
-                Modifier.fillMaxSize().padding(padding),
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding),
                 state = listState,
-                contentPadding = PaddingValues(start = ScreenMargin, end = ScreenMargin, top = 4.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 4.dp, bottom = shellBottomPadding + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "top") { HomeTopBar() }
@@ -132,11 +133,10 @@ fun DashboardContent(
                         period = period,
                         today = today,
                         accounts = state.accounts,
-                        selectedAccountIds = state.selectedAccountIds,
+                        excludedAccountIds = state.excludedAccountIds,
                         onMode = onMode,
                         onRange = onRange,
-                        onToggleAccount = onToggleAccount,
-                        onClearAccounts = onClearAccountSelection,
+                        onAccountsChange = onAccountsChange,
                     )
                 }
                 item(key = "hero") {
@@ -152,7 +152,7 @@ fun DashboardContent(
                         if (chart != null && display != null) {
                             ConversionNote(
                                 chart.conversion,
-                                resolveScope(state.selectedAccountIds, state.accounts, display),
+                                resolveScope(state.accountFilterIds, state.accounts, display),
                                 Modifier.padding(horizontal = 4.dp),
                             )
                         }
@@ -162,20 +162,20 @@ fun DashboardContent(
                 if (state.upcoming.hasActiveSchedules) {
                     item(key = "upcoming") { UpcomingSection(state.upcoming, actions) }
                 }
-                item(key = "recent") { RecentSection(state.recent, state.selectedAccountIds, actions) }
+                item(key = "recent") { RecentSection(state.recent, state.accountFilterIds, actions) }
             }
         }
     }
 }
 
-/** The income and expense of Home's period for the selected accounts. */
+/** The income and expense of Home's period for the accounts shown. */
 private fun periodFilter(state: DashboardUiState): TransactionFilter? {
     val buckets = state.chart?.buckets?.takeIf { it.isNotEmpty() } ?: return null
     return TransactionFilter(
         types = setOf(OperationType.INCOME, OperationType.EXPENSE),
         from = buckets.first().from,
         toExclusive = buckets.last().toExclusive,
-        accountIds = state.selectedAccountIds,
+        accountIds = state.accountFilterIds,
     )
 }
 
@@ -185,7 +185,9 @@ private fun periodFilter(state: DashboardUiState): TransactionFilter? {
 private fun FirstAccountCard(onAdd: () -> Unit) {
     GroupedCard(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -211,50 +213,37 @@ private fun FirstAccountCard(onAdd: () -> Unit) {
 
 @Composable
 private fun QuickActions(canTransfer: Boolean, actions: DashboardActions) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        QuickAction(stringResource(R.string.transaction_kind_expense), AppIcons.Expense, primary = true, onClick = actions.onAddTransaction)
-        QuickAction(stringResource(R.string.transaction_kind_income), AppIcons.Income, onClick = actions.onAddIncome)
-        QuickAction(stringResource(R.string.transaction_kind_transfer), AppIcons.Transfer, enabled = canTransfer, onClick = actions.onAddTransfer)
-        QuickAction(stringResource(R.string.quick_recurring), AppIcons.Recurring, onClick = actions.onOpenRecurring)
-    }
-}
-
-@Composable
-private fun QuickAction(
-    label: String,
-    icon: ImageVector,
-    primary: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    Column(
+    Row(
         Modifier
-            .widthIn(min = 72.dp)
-            .pressScale(interaction)
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.38f)
+            .fillMaxWidth()
             .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Box(
-            Modifier
-                .size(56.dp)
-                .background(if (primary) scheme.primaryContainer else scheme.surfaceContainer, CircleShape)
-                .then(if (primary) Modifier else Modifier.border(hairline(MaterialTheme.finance.isDark), CircleShape)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = if (primary) MaterialTheme.finance.onMint else scheme.onSurface)
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        QuickAction(
+            stringResource(R.string.transaction_kind_expense),
+            AppIcons.Expense,
+            onClick = actions.onAddTransaction,
+            modifier = Modifier.weight(1f),
+            primary = true,
+        )
+        QuickAction(
+            stringResource(R.string.transaction_kind_income),
+            AppIcons.Income,
+            onClick = actions.onAddIncome,
+            modifier = Modifier.weight(1f),
+        )
+        QuickAction(
+            stringResource(R.string.transaction_kind_transfer),
+            AppIcons.Transfer,
+            onClick = actions.onAddTransfer,
+            modifier = Modifier.weight(1f),
+            enabled = canTransfer,
+        )
+        QuickAction(
+            stringResource(R.string.quick_recurring),
+            AppIcons.Recurring,
+            onClick = actions.onOpenRecurring,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -264,21 +253,27 @@ private fun QuickAction(
 @Composable
 private fun UpcomingSection(upcoming: UpcomingState, actions: DashboardActions) {
     Column {
-        SectionHeader(stringResource(R.string.dashboard_upcoming), trailing = { SeeAll(actions.onOpenRecurring) })
-        GroupedCard(Modifier.fillMaxWidth()) {
-            if (upcoming.attentionCount > 0) {
-                ListRow(
-                    icon = { RoundIcon(AppIcons.Warning, MaterialTheme.colorScheme.error) },
-                    title = pluralStringResource(R.plurals.dashboard_schedules_attention, upcoming.attentionCount, upcoming.attentionCount),
-                    subtitle = null,
-                    trailing = {},
-                    onClick = actions.onOpenRecurring,
-                )
+        SectionHeader(
+            stringResource(R.string.dashboard_upcoming),
+            actionLabel = stringResource(R.string.dashboard_see_all),
+            onAction = actions.onOpenRecurring,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (upcoming.attentionCount > 0 || upcoming.items.isNotEmpty()) {
+                GroupedCard(Modifier.fillMaxWidth()) {
+                    if (upcoming.attentionCount > 0) {
+                        ListRow(
+                            icon = { RoundIcon(AppIcons.Warning, MaterialTheme.colorScheme.error) },
+                            title = pluralStringResource(R.plurals.dashboard_schedules_attention, upcoming.attentionCount, upcoming.attentionCount),
+                            subtitle = null,
+                            trailing = {},
+                            onClick = actions.onOpenRecurring,
+                        )
+                    }
+                    upcoming.items.forEach { item -> UpcomingRow(item, actions.onOpenSchedule) }
+                }
             }
-            if (upcoming.items.isEmpty()) {
-                EmptyLine(stringResource(R.string.dashboard_upcoming_none))
-            }
-            upcoming.items.forEach { item -> UpcomingRow(item, actions.onOpenSchedule) }
+            if (upcoming.items.isEmpty()) EmptyCard(stringResource(R.string.dashboard_upcoming_none))
         }
     }
 }
@@ -308,15 +303,12 @@ private fun UpcomingRow(item: UpcomingItem, onOpen: (Long) -> Unit) {
 // ---- Recent ----
 
 @Composable
-private fun RecentSection(recent: List<TransactionItem>, selectedAccountIds: Set<Long>, actions: DashboardActions) {
+private fun RecentSection(recent: List<TransactionItem>, accountFilterIds: Set<Long>, actions: DashboardActions) {
     Column {
         SectionHeader(
             stringResource(R.string.dashboard_recent),
-            trailing = if (recent.isEmpty()) {
-                null
-            } else {
-                { SeeAll { actions.onOpenTransactions(TransactionFilter(accountIds = selectedAccountIds)) } }
-            },
+            actionLabel = if (recent.isEmpty()) null else stringResource(R.string.dashboard_see_all),
+            onAction = { actions.onOpenTransactions(TransactionFilter(accountIds = accountFilterIds)) },
         )
         GroupedCard(Modifier.fillMaxWidth()) {
             if (recent.isEmpty()) {
@@ -338,21 +330,4 @@ private fun RecentSection(recent: List<TransactionItem>, selectedAccountIds: Set
     }
 }
 
-// ---- Building blocks ----
 
-@Composable
-private fun SeeAll(onClick: () -> Unit) {
-    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 8.dp)) {
-        Text(stringResource(R.string.dashboard_see_all), style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-@Composable
-private fun EmptyLine(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-    )
-}

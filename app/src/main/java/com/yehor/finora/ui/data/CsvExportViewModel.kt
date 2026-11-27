@@ -11,7 +11,9 @@ import com.yehor.finora.data.repo.TagRepository
 import com.yehor.finora.data.repo.TransactionRepository
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.category.Category
+import com.yehor.finora.domain.operation.ExportSummary
 import com.yehor.finora.domain.operation.FilterCodec
+import com.yehor.finora.domain.operation.FilterScope
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.tag.Tag
 import com.yehor.finora.ui.navigation.DataCsv
@@ -20,6 +22,8 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,13 +36,19 @@ import java.time.ZoneId
 
 data class CsvExportUiState(
     val filter: TransactionFilter = TransactionFilter(),
-    val matchingCount: Int = 0,
+    val summary: ExportSummary = ExportSummary.EMPTY,
     val isBusy: Boolean = false,
     val exportResult: CsvExportResult? = null,
     val errorMessage: String? = null,
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
     val tags: List<Tag> = emptyList(),
+    val tagUsage: Map<Long, Int> = emptyMap(),
+    /**
+     * False until accounts, categories and tags have first emitted. Until then a filter id with no match in the
+     * lists may just not be loaded yet, so the rows must not read "All …"; after it, [filter] holds only ids that exist.
+     */
+    val listsLoaded: Boolean = false,
 )
 
 @HiltViewModel(assistedFactory = CsvExportViewModel.Factory::class)
@@ -57,40 +67,61 @@ class CsvExportViewModel @AssistedInject constructor(
     private val _state = MutableStateFlow(CsvExportUiState(filter = initialFilter))
     val state: StateFlow<CsvExportUiState> = _state.asStateFlow()
 
+    // Declared before init: a later `= null` initializer would overwrite the job init launches.
+    private var summaryJob: Job? = null
+
     init {
         viewModelScope.launch {
             combine(
                 accountRepository.observeAll(),
                 categoryRepository.observeAll(),
-                tagRepository.observeAll(),
+                tagRepository.observeAllWithUsage(),
             ) { accs, cats, tags ->
                 Triple(accs.map { it.account }, cats, tags)
             }.collect { (accs, cats, tags) ->
+                // Drop ids of deleted (or never existing) accounts, categories and tags, so the rows and the
+                // summary describe the same export the file will contain.
+                var pruned: TransactionFilter? = null
                 _state.update {
+                    val filter = FilterScope.pruneMissing(
+                        filter = it.filter,
+                        existingAccountIds = accs.map { a -> a.id }.toSet(),
+                        existingCategoryIds = cats.map { c -> c.id }.toSet(),
+                        existingTagIds = tags.map { t -> t.tag.id }.toSet(),
+                    )
+                    pruned = filter.takeIf { f -> f != it.filter }
                     it.copy(
+                        filter = filter,
                         accounts = accs,
                         categories = cats,
-                        tags = tags,
+                        tags = tags.map { t -> t.tag },
+                        tagUsage = tags.associate { t -> t.tag.id to t.usageCount },
+                        listsLoaded = true,
                     )
                 }
+                pruned?.let { recalculateSummary(it) }
             }
         }
-        recalculateCount(initialFilter)
+        recalculateSummary(initialFilter)
     }
 
     fun onFilterChange(newFilter: TransactionFilter) {
+        if (_state.value.isBusy) return
         _state.update { it.copy(filter = newFilter, exportResult = null, errorMessage = null) }
-        recalculateCount(newFilter)
+        recalculateSummary(newFilter)
     }
 
-    private fun recalculateCount(filter: TransactionFilter) {
-        viewModelScope.launch {
-            val count = try {
-                transactionRepository.count(filter)
+    private fun recalculateSummary(filter: TransactionFilter) {
+        summaryJob?.cancel()
+        summaryJob = viewModelScope.launch {
+            val summary = try {
+                transactionRepository.exportSummary(filter)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                0
+                ExportSummary.EMPTY
             }
-            _state.update { it.copy(matchingCount = count) }
+            _state.update { if (it.filter == filter) it.copy(summary = summary) else it }
         }
     }
 

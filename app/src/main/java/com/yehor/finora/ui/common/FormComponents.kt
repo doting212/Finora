@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,13 +30,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.designsystem.component.button.PrimaryButton
 import com.yehor.finora.designsystem.component.list.GroupedCardShape
+import com.yehor.finora.designsystem.component.navigation.TopBar
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 
 // Shared building blocks of the full-screen edit forms (account, category, recurring): Obsidian top bar,
 // scrolling column of grouped cards and a pinned full-width mint CTA. Row styling reuses the editor's
-// ShelfRow / ShelfIcon / ShelfDivider so every form reads like the transaction editor.
+// ShelfRow / ShelfIcon / FinoraDivider so every form reads like the transaction editor.
 
 /**
- * Scaffold of an edit form: [OrganizeTopBar], the scrolling [content] with 18dp margins and [bottomBar]
+ * Scaffold of an edit form: [TopBar], the scrolling [content] with `FinoraSpacing.screen` margins and [bottomBar]
  * (normally a [FormCtaBar], which owns the bottom insets). Form routes hide the floating nav bar.
  */
 @Composable
@@ -46,10 +49,47 @@ internal fun FormScreen(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // TopBar applies the status-bar inset and its own margins.
+    FormScaffold(topBar = { TopBar(title, onBack) }, bottomBar = bottomBar, modifier = modifier, content = content)
+}
+
+/**
+ * [FormScreen] with a custom header row (the editor's close button and kind pill). The slot sits below the status
+ * bar with the same 8dp and side margins the keypad screen gives its bar.
+ */
+@Composable
+internal fun FormScreen(
+    topBar: @Composable () -> Unit,
+    bottomBar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    FormScaffold(
+        topBar = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 8.dp),
+            ) { topBar() }
+        },
+        bottomBar = bottomBar,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+private fun FormScaffold(
+    topBar: @Composable () -> Unit,
+    bottomBar: @Composable () -> Unit,
+    modifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Scaffold(
         modifier = modifier.imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { OrganizeTopBar(title, onBack) },
+        topBar = topBar,
         bottomBar = bottomBar,
     ) { padding ->
         Column(
@@ -57,7 +97,7 @@ internal fun FormScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 16.dp),
+                .padding(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,
         )
@@ -77,7 +117,7 @@ internal fun FormCtaBar(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp),
+            .padding(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (error != null) {

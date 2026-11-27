@@ -1,8 +1,10 @@
 package com.yehor.finora.ui.data
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -10,43 +12,47 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.PrimaryButton
+import com.yehor.finora.designsystem.component.button.TextAction
+import com.yehor.finora.designsystem.component.dialog.DialogSurface
+import com.yehor.finora.designsystem.component.dialog.FinoraDialogFrame
+import com.yehor.finora.designsystem.component.display.StatusBanner
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.designsystem.theme.finance
@@ -58,36 +64,27 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private val DialogShape = RoundedCornerShape(28.dp)
-
-/** Shared Obsidian dialog frame for every restore step: 28dp card, hairline, pinned actions. */
+/**
+ * Shared frame for every restore step. An outside tap never dismisses; Back dismisses only when
+ * [dismissible]. Keeps the full-width card, capped at 420dp.
+ */
 @Composable
 private fun RestoreDialog(
     onDismiss: () -> Unit,
     dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
+    FinoraDialogFrame(
+        onDismiss = onDismiss,
+        modifier = Modifier
+            .padding(horizontal = FinoraSpacing.screen, vertical = 24.dp)
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
         properties = DialogProperties(
             dismissOnBackPress = dismissible,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
         ),
-    ) {
-        RestoreCard(Modifier.padding(horizontal = 20.dp, vertical = 24.dp), content)
-    }
-}
-
-@Composable
-private fun RestoreCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier
-            .widthIn(max = 420.dp)
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, DialogShape)
-            .border(hairline(MaterialTheme.finance.isDark), DialogShape)
-            .padding(24.dp),
         content = content,
     )
 }
@@ -142,9 +139,7 @@ private fun ColumnScope.RestoreProgressBody(title: String, note: String?, onCanc
         }
         if (onCancel != null) {
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onCancel, shape = PillShape, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.action_cancel), style = MaterialTheme.typography.labelLarge)
-            }
+            TextAction(stringResource(R.string.action_cancel), onCancel)
         }
     }
 }
@@ -253,13 +248,20 @@ private fun ColumnScope.RestorePreviewBody(
 
     Spacer(Modifier.height(24.dp))
     if (backedUpFirst) {
-        BackedUpChip()
+        StatusBanner(stringResource(R.string.data_restore_action_backed_up), icon = AppIcons.Success)
     } else {
-        OutlinedButton(
-            onClick = onBackUpFirst,
-            shape = PillShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+        // SecondaryButton has no icon slot and this is its only user, so the outlined pill is composed here.
+        val interaction = remember { MutableInteractionSource() }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .pressScale(interaction)
+                .clip(PillShape)
+                .border(hairline(MaterialTheme.finance.isDark), PillShape)
+                .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onBackUpFirst),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(AppIcons.Export, null, modifier = Modifier.size(IconSize.Small), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
@@ -276,29 +278,9 @@ private fun ColumnScope.RestorePreviewBody(
     DialogTextButton(stringResource(R.string.action_cancel), onCancel)
 }
 
-/** Soft mint chip (primary on primary @ 12%) confirming the safety backup was saved. */
-@Composable
-private fun BackedUpChip() {
-    val primary = MaterialTheme.colorScheme.primary
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .background(primary.copy(alpha = 0.12f), PillShape),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(AppIcons.Success, null, tint = primary, modifier = Modifier.size(IconSize.Small))
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.data_restore_action_backed_up), style = MaterialTheme.typography.labelLarge, color = primary)
-    }
-}
-
 @Composable
 private fun DialogTextButton(text: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, shape = PillShape, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    TextAction(text, onClick, Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -328,10 +310,7 @@ private fun ComparisonTable(current: DataSummary?, incoming: DataSummary, upgrad
             ColumnLabel(stringResource(R.string.data_restore_preview_backup_col), Modifier.weight(ValueWeight))
         }
         rows.forEach { (label, now, backup) ->
-            HorizontalDivider(
-                Modifier.padding(horizontal = 14.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            )
+            FinoraDivider(start = 14.dp, end = 14.dp)
             ComparisonRow(label, now, backup)
         }
     }
@@ -398,7 +377,7 @@ private val PreviewIncoming = PreviewCurrent.copy(transactions = 4612, tags = 10
 private fun RestorePreviewSample(dark: Boolean, backedUp: Boolean) {
     PreviewTheme(dark = dark) {
         Column(Modifier.background(MaterialTheme.colorScheme.background).padding(20.dp)) {
-            RestoreCard {
+            DialogSurface {
                 RestorePreviewBody(PreviewCurrent, PreviewIncoming, upgradedFrom = if (backedUp) null else 2, backedUp, {}, {}, {})
             }
         }
@@ -417,7 +396,7 @@ private fun RestorePreviewDark() = RestorePreviewSample(dark = true, backedUp = 
 private fun RestoreRejectedSample(dark: Boolean) {
     PreviewTheme(dark = dark) {
         Column(Modifier.background(MaterialTheme.colorScheme.background).padding(20.dp)) {
-            RestoreCard {
+            DialogSurface {
                 RestoreRejectedBody(
                     "This file is not a Finora backup.",
                     listOf("transactions #12: account missing", "transactions #40: account missing"),
@@ -441,7 +420,7 @@ private fun RestoreRejectedDark() = RestoreRejectedSample(dark = true)
 private fun RestoreProgressSample(dark: Boolean) {
     PreviewTheme(dark = dark) {
         Column(Modifier.background(MaterialTheme.colorScheme.background).padding(20.dp)) {
-            RestoreCard { RestoreProgressBody("Checking structure", null, onCancel = {}) }
+            DialogSurface { RestoreProgressBody("Checking structure", null, onCancel = {}) }
         }
     }
 }

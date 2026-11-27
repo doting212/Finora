@@ -1,10 +1,12 @@
 package com.yehor.finora.ui.operations
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,19 +21,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,13 +63,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yehor.finora.designsystem.component.button.TextAction
+import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.RoundIconButton
 import com.yehor.finora.designsystem.component.display.AmountText
 import com.yehor.finora.designsystem.component.input.FilterPill
-import com.yehor.finora.designsystem.component.input.SegmentedPill
+import com.yehor.finora.designsystem.component.input.SmallPill
+import com.yehor.finora.designsystem.component.list.SwitchRow
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.AmountStyle
 import com.yehor.finora.designsystem.theme.PillShape
@@ -129,25 +129,22 @@ internal fun EditorTopBar(
     onDuplicate: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        RoundIconButton(AppIcons.Close, stringResource(R.string.navigate_back), onClose)
-        SegmentedPill(
-            options = listOf(
-                stringResource(R.string.transaction_kind_expense),
-                stringResource(R.string.transaction_kind_income),
-                stringResource(R.string.transaction_kind_transfer),
-            ),
-            selected = mode.ordinal,
-            onSelect = { if (!isEdit) onModeChange(EditorMode.entries[it]) },
-            enabled = !isEdit,
-            modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-        )
-        if (isEdit) {
-            EditorMoreMenu(onDuplicate = onDuplicate, onDelete = onDelete)
+    EditorHeaderRow(
+        tabs = listOf(
+            stringResource(R.string.transaction_kind_expense),
+            stringResource(R.string.transaction_kind_income),
+            stringResource(R.string.transaction_kind_transfer),
+        ),
+        selected = mode.ordinal,
+        locked = isEdit,
+        onSelect = { onModeChange(EditorMode.entries[it]) },
+        onClose = onClose,
+        menu = if (isEdit) {
+            { EditorMoreMenu(onDuplicate = onDuplicate, onDelete = onDelete) }
         } else {
-            Spacer(Modifier.size(48.dp))
-        }
-    }
+            null
+        },
+    )
 }
 
 /** The ⋯ button with its Duplicate / Delete menu. */
@@ -291,18 +288,26 @@ private val CaretWidth = 2.dp
 
 /** The account pill under the amount: icon, name, balance and ⇅; tapping it opens the account picker. */
 @Composable
-internal fun AccountPill(account: Account?, balance: Money?, symbols: DecimalFormatSymbols, onClick: () -> Unit) {
+internal fun AccountSelectorPill(account: Account?, balance: Money?, symbols: DecimalFormatSymbols, onClick: () -> Unit) {
     val name = account?.name ?: stringResource(R.string.transaction_form_account)
     val changeAccount = stringResource(R.string.transaction_form_change_account)
+    val interaction = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .heightIn(min = 48.dp)
+            .pressScale(interaction)
             .clip(PillShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow, PillShape)
             .border(hairline(MaterialTheme.finance.isDark), PillShape)
-            .clickable(role = Role.Button, onClickLabel = changeAccount, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClickLabel = changeAccount,
+                onClick = onClick,
+            )
             .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
     ) {
         IconBadge(account?.icon, account?.color, ColorPalette.ACCOUNT_DEFAULT, size = 32)
@@ -326,41 +331,11 @@ internal fun AccountPill(account: Account?, balance: Money?, symbols: DecimalFor
 internal fun QuickAmountRow(amountText: String, currencySymbol: String, onAmountChange: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf(10, 25, 50).forEach { inc ->
-            SmallPill(text = quickAmountLabel(inc, currencySymbol), onClick = { onAmountChange(AmountKeypad.add(amountText, inc)) })
+            SmallPill(label = quickAmountLabel(inc, currencySymbol), onClick = { onAmountChange(AmountKeypad.add(amountText, inc)) })
         }
         if (amountText.isNotEmpty()) {
             val clear = stringResource(R.string.transaction_form_clear_amount)
-            SmallPill(onClick = { onAmountChange("") }, modifier = Modifier.semantics { contentDescription = clear }) {
-                Icon(AppIcons.Close, contentDescription = null, modifier = Modifier.size(IconSize.Small))
-            }
-        }
-    }
-}
-
-/** A compact pill button; the 48dp touch target surrounds a 32dp visual pill. */
-@Composable
-internal fun SmallPill(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    text: String? = null,
-    icon: (@Composable () -> Unit)? = null,
-) {
-    Box(
-        modifier = modifier.heightIn(min = 48.dp).clip(PillShape).clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier
-                .heightIn(min = 32.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow, PillShape)
-                .border(hairline(MaterialTheme.finance.isDark), PillShape)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (text != null) {
-                Text(text, style = AmountStyle.copy(fontSize = 14.sp), color = MaterialTheme.colorScheme.onSurface)
-            }
-            icon?.invoke()
+            SmallPill(label = null, onClick = { onAmountChange("") }, modifier = Modifier.semantics { contentDescription = clear }, icon = AppIcons.Close)
         }
     }
 }
@@ -383,7 +358,14 @@ internal fun ShelfRow(
     trailing: @Composable RowScope.() -> Unit = {},
     below: (@Composable () -> Unit)? = null,
 ) {
-    val clickModifier = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
+    val interaction = remember { MutableInteractionSource() }
+    val clickModifier = if (onClick != null) {
+        Modifier
+            .pressScale(interaction)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -431,21 +413,15 @@ internal fun RowScope.ShelfValue(text: String, muted: Boolean = false, color: Co
     )
 }
 
-@Composable
-internal fun ShelfDivider() {
-    val color = (hairline(MaterialTheme.finance.isDark).brush as SolidColor).value
-    HorizontalDivider(Modifier.padding(start = 62.dp, end = 14.dp), thickness = 1.dp, color = color)
-}
-
 /** Neutral 34dp round icon for the field rows. */
 @Composable
 internal fun ShelfIcon(icon: ImageVector) {
-    Box(
-        Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(IconSize.Small))
-    }
+    RoundIcon(
+        icon,
+        MaterialTheme.colorScheme.onSurfaceVariant,
+        size = 34.dp,
+        container = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
 }
 
 /** An account row: name and balance at the end; [supporting] carries the "after saving" line or an error. */
@@ -571,12 +547,14 @@ internal fun RecentCategoriesRow(
         ) {
             recents.forEach { recent ->
                 val selected = recent.id == selectedCategoryId
+                val interaction = remember { MutableInteractionSource() }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .width(68.dp)
+                        .pressScale(interaction)
                         .clip(MaterialTheme.shapes.small)
-                        .clickable(role = Role.Button) { onSelectRecent(recent.id) }
+                        .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) { onSelectRecent(recent.id) }
                         .padding(vertical = 6.dp)
                         .semantics(mergeDescendants = true) { this.selected = selected },
                 ) {
@@ -722,7 +700,7 @@ internal fun TagsShelfRow(
         onClick = if (editing) null else ({ editing = true }),
         trailing = {
             if (editing) {
-                TextButton(onClick = { editing = false }) { Text(stringResource(R.string.transaction_form_tags_done)) }
+                TextAction(stringResource(R.string.transaction_form_tags_done), onClick = { editing = false })
             } else if (selected.isEmpty() && pendingTagNames.isEmpty()) {
                 ShelfValue(stringResource(R.string.transaction_form_add_tag), color = MaterialTheme.colorScheme.primary)
             } else {
@@ -758,20 +736,7 @@ internal fun TagsShelfRow(
 /** The "Add another after saving" switch under the details card. */
 @Composable
 internal fun AddAnotherRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.small)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        // The row handles the toggle so the whole line is the touch target.
-        Switch(checked = checked, onCheckedChange = null)
-        Text(stringResource(R.string.editor_add_another), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    SwitchRow(stringResource(R.string.editor_add_another), checked, onCheckedChange)
 }
 
 // ---------------------------------------------------------------------------

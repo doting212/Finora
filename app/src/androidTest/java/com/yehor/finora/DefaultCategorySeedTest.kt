@@ -94,6 +94,15 @@ class DefaultCategorySeedTest {
     }
 
     @Test
+    fun seedWritesEveryKey() = runBlocking {
+        val database = inMemory(seed = true)
+        val keys = database.categoryDao().getAll().sortedBy { it.id }.map { it.seedKey }
+        assertEquals(DefaultCategories.totalCount, keys.size)
+        assertTrue("seeded row without seed_key", keys.none { it == null })
+        assertEquals(DefaultCategories.allKeys, keys)
+    }
+
+    @Test
     fun databaseWithoutCallbackHasNoCategories() = runBlocking {
         val database = inMemory(seed = false)
         assertEquals(0, database.categoryDao().getAll().size)

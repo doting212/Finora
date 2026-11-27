@@ -40,7 +40,7 @@
     <string name="settings_section_currency">Currency</string>
     <string name="settings_section_data">Data</string>
     <string name="settings_section_about">About</string>
-    <string name="settings_automatic">Automatic</string>
+    <string name="settings_display_currency_automatic_value">%1$s · automatic</string>
     <string name="settings_display_currency_help">Used for totals and converted estimates across your accounts. Amounts in their own currency are never changed.</string>
     <string name="settings_currency_no_results">No currencies found</string>
     <string name="settings_data_title">Backup &amp; restore</string>
@@ -223,9 +223,6 @@
     <string name="valuation_unavailable">Unavailable</string>
     <string name="valuation_outdated">Rates may be outdated. Last updated %1$s</string>
     <string name="valuation_not_included">Not included: %1$s (no rate)</string>
-    <string name="valuation_converted_income">Income %1$s</string>
-    <string name="valuation_converted_expense">Expense %1$s</string>
-    <string name="valuation_converted_net">Net %1$s</string>
     <string name="account_type_bank">Bank</string>
     <string name="account_type_cash">Cash</string>
     <string name="account_type_savings">Savings</string>
@@ -393,7 +390,7 @@
     <string name="transaction_form_in_parent">in %1$s</string>
     <string name="transaction_form_balance_after">%1$s → %2$s after saving</string>
     <string name="transaction_form_recent">Recent</string>
-    <string name="transaction_form_description_hint">e.g. Whole Foods, Uber, Rent</string>
+    <string name="transaction_form_description_hint">e.g. Starbucks, Uber, IKEA</string>
     <string name="transaction_form_add_tag">Add tag</string>
     <string name="transaction_form_tags_done">Done</string>
     <string name="transaction_form_tags_note">Optional · never affects balances</string>
@@ -444,16 +441,15 @@
     <!-- Filters and Sorting -->
     <string name="filter_title">Filters</string>
     <string name="filter_type">Type</string>
-    <string name="filter_all_accounts">All</string>
     <string name="filter_all_accounts_selected">All accounts</string>
     <string name="filter_accounts">Accounts</string>
+    <string name="filter_no_accounts_selected">No accounts</string>
     <string name="filter_categories">Categories</string>
     <string name="filter_tags">Tags</string>
     <string name="filter_tag_mode_any">Match ANY tag</string>
     <string name="filter_tag_mode_all">Match ALL tags</string>
     <string name="filter_date">Date range</string>
-    <string name="filter_date_from">From</string>
-    <string name="filter_date_to">To</string>
+    <string name="filter_period">Period</string>
     <string name="filter_amount">Amount range</string>
     <string name="filter_amount_min">Min</string>
     <string name="filter_amount_max">Max</string>
@@ -469,6 +465,7 @@
     <string name="filter_clear_all">Clear all</string>
     <string name="filter_clear_date">Clear</string>
     <string name="filter_category_direct_only">%1$s (direct only)</string>
+    <string name="filter_category_covered">Included with %1$s</string>
     <string name="filter_category_stage_direct">Direct only</string>
     <string name="filter_category_stage_recursive">Including subcategories</string>
 
@@ -476,7 +473,6 @@
     <string name="filter_chip_amount">%1$s – %2$s</string>
     <string name="filter_chip_amount_min">From %1$s</string>
     <string name="filter_chip_amount_max">Up to %1$s</string>
-    <string name="filter_chip_date_range">%1$s – %2$s</string>
     <string name="filter_chip_date_from">From %1$s</string>
     <string name="filter_chip_date_to">Until %1$s</string>
     <string name="filter_chip_search">“%1$s”</string>
@@ -484,8 +480,11 @@
     <string name="filter_categories_choose">Choose categories</string>
     <string name="filter_type_all">All</string>
     <string name="filter_clear">Clear</string>
+    <string name="search_clear">Clear search</string>
     <string name="filter_categories_search">Search categories</string>
     <string name="filter_tags_search">Search tags</string>
+    <string name="filter_categories_none_found">No categories match</string>
+    <string name="filter_tags_none_found">No tags match</string>
     <string name="filter_tag_mode_any_short">Any tag</string>
     <string name="filter_tag_mode_all_short">All tags</string>
     <string name="filter_tag_mode_any_hint">Transactions with at least one of the selected tags</string>
@@ -642,8 +641,6 @@
     <string name="recurring_error_ok">OK</string>
 
     <!-- Recurring: form -->
-    <string name="recurring_form_new_title">New schedule</string>
-    <string name="recurring_form_edit_title">Edit schedule</string>
     <string name="recurring_form_name">Name</string>
     <string name="recurring_form_amount">Amount</string>
     <string name="recurring_form_frequency">Frequency</string>
@@ -702,20 +699,10 @@
     <string name="period_this_month">This month</string>
     <string name="period_this_year">This year</string>
     <string name="period_custom_range">Custom range…</string>
-    <string name="date_range_title">Select dates</string>
-    <string name="date_range_close">Close</string>
-    <string name="date_range_hint_start">Tap a start date, then an end date</string>
-    <string name="date_range_hint_end">Tap an end date, or apply to use this single day</string>
-    <string name="date_range_summary">%1$s · %2$s</string>
     <string name="date_range_apply">Apply · %1$s</string>
-    <string name="date_range_apply_empty">Choose a start date</string>
     <string name="date_time_now">Now</string>
-    <string name="date_time_select_time">Select time</string>
     <string name="date_time_set">Set · %1$s</string>
-    <string name="date_time_set_short">Set</string>
     <string name="date_time_future">Time is in the future</string>
-    <string name="date_time_choose_date">Choose a date</string>
-    <string name="date_time_time_label">Time, %1$s. Change</string>
     <plurals name="date_range_days">
         <item quantity="one">%d day</item>
         <item quantity="other">%d days</item>
@@ -776,9 +763,10 @@
     <string name="stats_compare_previous">vs. %1$s</string>
     <string name="stats_by_account">By account</string>
     <string name="stats_by_tag">By tag</string>
+    <string name="stats_accounts_in_category">Accounts in this category</string>
+    <string name="stats_tags_in_category">Tags in this category</string>
     <string name="stats_by_tag_note">A transaction with several tags is counted under each of them, so these rows can add up to more than the total.</string>
     <string name="stats_options">Account filter and compare</string>
-    <string name="stats_custom_days">Custom days</string>
     <string name="stats_week_of">Week of %1$s</string>
     <string name="stats_spent_in">Spent in %1$s</string>
     <string name="stats_spent_range">Spent · %1$s</string>
@@ -796,8 +784,22 @@
     <string name="stats_open_bucket">%1$s transactions</string>
     <string name="stats_show_transactions">Show transactions</string>
     <string name="stats_no_data">Nothing in this period</string>
-    <string name="stats_directly_in">Directly in %1$s</string>
-    <string name="stats_crumb_all">All</string>
+    <string name="stats_back_all">All categories</string>
+    <string name="stats_drill_share">%1$s of expenses · %2$s</string>
+    <string name="stats_drill_share_income">%1$s of income · %2$s</string>
+    <string name="stats_no_subcategory">No subcategory</string>
+    <string name="stats_direct_subtitle">%1$s · directly in %2$s</string>
+    <plurals name="stats_more_empty">
+        <item quantity="one">%1$d more with no spending</item>
+        <item quantity="other">%1$d more with no spending</item>
+    </plurals>
+    <plurals name="stats_more_empty_income">
+        <item quantity="one">%1$d more with no income</item>
+        <item quantity="other">%1$d more with no income</item>
+    </plurals>
+    <string name="stats_all_direct">This period, all spending is recorded directly in %1$s, without subcategories</string>
+    <string name="stats_all_direct_income">This period, all income is recorded directly in %1$s, without subcategories</string>
+    <string name="stats_all_direct_children">" (%1$s)."</string>
     <string name="stats_categories">Categories</string>
     <plurals name="stats_subcategories">
         <item quantity="one">%1$d subcategory</item>
@@ -815,7 +817,6 @@
     <string name="stats_measure_moved">Moved</string>
     <string name="stats_over_time">Over time</string>
     <string name="stats_all_n">All %1$d ›</string>
-    <string name="stats_no_tag">No tag</string>
     <string name="stats_filter">Filter</string>
     <string name="stats_total_income">Income</string>
     <string name="stats_total_expense">Expenses</string>
@@ -824,17 +825,18 @@
     <string name="stats_recent">Recent transactions</string>
     <string name="stats_account_income">Income</string>
     <string name="stats_account_expense">Expenses</string>
-    <string name="stats_account_net">Net</string>
     <string name="stats_accounts_empty">No accounts yet</string>
-    <string name="stats_account_title">Account statistics</string>
-    <string name="stats_account_current_balance">Current balance</string>
     <string name="stats_account_initial_balance">Initial balance</string>
     <string name="stats_account_transfers_in">Incoming transfers</string>
     <string name="stats_account_transfers_out">Outgoing transfers</string>
-    <string name="stats_account_balance_start">Balance at start</string>
-    <string name="stats_account_balance_end">Balance at end</string>
-    <string name="stats_account_balance_over_time">Balance over time</string>
     <string name="stats_account_archived">This account is archived</string>
+    <string name="stats_account_balance_now">Balance now</string>
+    <string name="stats_account_balance_on">Balance on %1$s</string>
+    <string name="stats_account_how_changed">How it changed</string>
+    <string name="stats_account_balance_section">Balance</string>
+    <string name="stats_account_opened">%1$s · opened %2$s with %3$s</string>
+    <string name="stats_account_no_initial">%1$s · no initial balance</string>
+    <string name="stats_account_chart_summary">Balance from %1$s to %2$s</string>
     <string name="action_statistics">Statistics</string>
     <string name="action_analyze">Analyze</string>
 
@@ -911,20 +913,32 @@
     <string name="data_export_csv_title">Export transactions (CSV)</string>
     <string name="data_export_csv_button">Export as CSV</string>
     <string name="csv_export_title">Export as CSV</string>
-    <string name="csv_export_filter_section">Filters</string>
-    <plurals name="csv_export_count_preview">
-        <item quantity="one">%d transaction will be exported</item>
-        <item quantity="other">%d transactions will be exported</item>
-    </plurals>
     <string name="csv_export_count_zero">No transactions match the selected filter</string>
-    <string name="csv_export_initial_balance_notice">Initial balances are not included.</string>
     <string name="csv_export_button">Export CSV</string>
     <string name="csv_export_exporting">Exporting…</string>
-    <plurals name="csv_export_success">
-        <item quantity="one">Exported %d transaction</item>
-        <item quantity="other">Exported %d transactions</item>
-    </plurals>
     <string name="csv_export_failed">Export failed: %1$s</string>
+    <string name="csv_export_type">Type</string>
+    <string name="csv_export_type_locked">At least one type</string>
+    <string name="csv_export_all_time">All time</string>
+    <string name="csv_export_all_categories">All categories</string>
+    <string name="csv_export_any_tag">Any tag</string>
+    <string name="csv_export_loading">Loading…</string>
+    <string name="csv_export_tags_all">Must have all</string>
+    <string name="csv_export_in_file">In the file</string>
+    <string name="csv_export_no_initial">without initial balances</string>
+    <string name="csv_export_remove">Remove %1$s</string>
+    <plurals name="csv_export_rows">
+        <item quantity="one">%d transaction</item>
+        <item quantity="other">%d transactions</item>
+    </plurals>
+    <plurals name="csv_export_button_count">
+        <item quantity="one">Export %d transaction</item>
+        <item quantity="other">Export %d transactions</item>
+    </plurals>
+    <plurals name="csv_export_saved">
+        <item quantity="one">Saved %1$d transaction · %2$s</item>
+        <item quantity="other">Saved %1$d transactions · %2$s</item>
+    </plurals>
     <string name="transactions_export_csv">Export as CSV</string>
     <!-- Obsidian shared components -->
     <string name="fab_add">Add</string>
@@ -940,7 +954,9 @@
     <string name="range_invalid_order">End before start</string>
     <string name="range_in_future">In the future</string>
     <string name="range_today">Today</string>
-    <string name="range_custom_days">Custom days…</string>
+    <string name="range_exact_dates">Exact dates</string>
+    <string name="range_by_months">By months</string>
+    <string name="calendar_choose_end">Choose an end date</string>
     <!-- Editor: keypad screen + details shelf -->
     <string name="editor_next">Next</string>
     <string name="editor_details">Details</string>
@@ -951,4 +967,73 @@
     <string name="editor_save_transfer">Save transfer</string>
     <string name="editor_they_receive">They receive</string>
     <string name="editor_different_amount">Different amount</string>
+    <!-- Default category names, keyed by DefaultCategory.key (default_category_<key>). -->
+    <string name="default_category_food">Food</string>
+    <string name="default_category_groceries">Groceries</string>
+    <string name="default_category_restaurants_cafes">Restaurants &amp; Cafes</string>
+    <string name="default_category_fast_food">Fast Food</string>
+    <string name="default_category_delivery">Delivery</string>
+    <string name="default_category_housing">Housing</string>
+    <string name="default_category_rent">Rent</string>
+    <string name="default_category_utilities">Utilities</string>
+    <string name="default_category_maintenance">Maintenance</string>
+    <string name="default_category_transport">Transport</string>
+    <string name="default_category_public_transport">Public Transport</string>
+    <string name="default_category_taxi">Taxi</string>
+    <string name="default_category_fuel">Fuel</string>
+    <string name="default_category_parking">Parking</string>
+    <string name="default_category_phone_internet">Phone &amp; Internet</string>
+    <string name="default_category_mobile">Mobile</string>
+    <string name="default_category_internet">Internet</string>
+    <string name="default_category_shopping">Shopping</string>
+    <string name="default_category_clothing">Clothing</string>
+    <string name="default_category_electronics">Electronics</string>
+    <string name="default_category_household">Household</string>
+    <string name="default_category_health">Health</string>
+    <string name="default_category_pharmacy">Pharmacy</string>
+    <string name="default_category_doctor">Doctor</string>
+    <string name="default_category_insurance">Insurance</string>
+    <string name="default_category_personal_care">Personal Care</string>
+    <string name="default_category_haircut">Haircut</string>
+    <string name="default_category_hygiene">Hygiene</string>
+    <string name="default_category_entertainment">Entertainment</string>
+    <string name="default_category_games">Games</string>
+    <string name="default_category_events">Events</string>
+    <string name="default_category_sports_fitness">Sports &amp; Fitness</string>
+    <string name="default_category_education">Education</string>
+    <string name="default_category_courses">Courses</string>
+    <string name="default_category_books">Books</string>
+    <string name="default_category_travel">Travel</string>
+    <string name="default_category_flights">Flights</string>
+    <string name="default_category_accommodation">Accommodation</string>
+    <string name="default_category_gifts_donations">Gifts &amp; Donations</string>
+    <string name="default_category_gifts">Gifts</string>
+    <string name="default_category_charity">Charity</string>
+    <string name="default_category_subscriptions">Subscriptions</string>
+    <string name="default_category_fees_charges">Fees &amp; Charges</string>
+    <string name="default_category_bank_fees">Bank Fees</string>
+    <string name="default_category_taxes">Taxes</string>
+    <string name="default_category_other">Other</string>
+    <string name="default_category_salary">Salary</string>
+    <string name="default_category_bonus">Bonus</string>
+    <string name="default_category_freelance">Freelance</string>
+    <string name="default_category_investment_income">Investment Income</string>
+    <string name="default_category_refunds">Refunds</string>
+    <string name="default_category_own_account_transfer">Own Account Transfer</string>
+    <string name="default_category_currency_exchange">Currency Exchange</string>
+    <string name="default_category_savings_transfer">Savings Transfer</string>
+    <string name="default_category_investment_deposit">Investment Deposit</string>
+    <string name="default_category_income_gifts">Gifts</string>
+    <string name="default_category_income_other">Other</string>
+    <string name="default_category_transfer_other">Other</string>
+    <string name="time_wheel_hours">Hours</string>
+    <string name="time_wheel_minutes">Minutes</string>
+    <string name="calendar_prev_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_prev_year">Previous year</string>
+    <string name="calendar_next_year">Next year</string>
+    <string name="calendar_choose_month">Choose month</string>
+    <string name="editor_discard_title">Leave without saving?</string>
+    <string name="editor_discard_confirm">Don\'t save</string>
+    <string name="editor_discard_keep">Keep editing</string>
 </resources>

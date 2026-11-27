@@ -1,6 +1,5 @@
 package com.yehor.finora.ui.common
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +10,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,16 +30,17 @@ import androidx.lifecycle.viewModelScope
 import com.yehor.finora.R
 import com.yehor.finora.data.repo.AccountRepository
 import com.yehor.finora.data.repo.CategoryRepository
+import com.yehor.finora.designsystem.component.button.RoundIconButton
+import com.yehor.finora.designsystem.component.display.FinoraBadge
+import com.yehor.finora.designsystem.component.input.SearchField
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.icon.AppIcons
-import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.domain.account.PickableAccount
 import com.yehor.finora.domain.category.CategoryTree
 import com.yehor.finora.domain.model.CategoryType
-import com.yehor.finora.ui.operations.FilterSearchField
-import com.yehor.finora.ui.operations.ShelfDivider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,14 +97,14 @@ fun AccountPickerContent(
         accounts.forEachIndexed { index, pickable ->
             val a = pickable.account
             val isSelected = a.id == selectedAccountId
-            if (index > 0) ShelfDivider()
+            if (index > 0) FinoraDivider(start = 62.dp, end = 14.dp)
             ListRow(
                 icon = { IconBadge(a.icon, a.color, ColorPalette.ACCOUNT_DEFAULT, size = 38) },
                 title = a.name,
                 subtitle = a.currency.code,
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (pickable.isArchivedOriginal) PickerBadge(stringResource(R.string.picker_archived_badge))
+                        if (pickable.isArchivedOriginal) FinoraBadge(stringResource(R.string.picker_archived_badge))
                         if (isSelected) SelectedMark()
                     }
                 },
@@ -114,19 +113,6 @@ fun AccountPickerContent(
             )
         }
     }
-}
-
-/** Small muted pill label (e.g. "Archived"). */
-@Composable
-private fun PickerBadge(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest, PillShape)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
 }
 
 /** Mint check shown on the chosen row. */
@@ -176,9 +162,9 @@ fun CategoryTreePickerContent(
     val showNoParent = mode is PickerMode.Parent && query.isBlank()
 
     Column(modifier) {
-        FilterSearchField(
-            value = query,
-            onValueChange = { query = it },
+        SearchField(
+            query = query,
+            onQueryChange = { query = it },
             placeholder = stringResource(R.string.action_search),
             modifier = Modifier.padding(bottom = 8.dp),
         )
@@ -208,7 +194,7 @@ fun CategoryTreePickerContent(
                 }
                 itemsIndexed(rows, key = { _, row -> row.category.id }) { index, row ->
                     val c = row.category
-                    if (index > 0 || showNoParent) ShelfDivider()
+                    if (index > 0 || showNoParent) FinoraDivider(start = 62.dp, end = 14.dp)
                     ListRow(
                         icon = { IconBadge(c.icon, c.color, ColorPalette.defaultFor(c.type), size = PICKER_ICON_SIZE) },
                         title = if (query.isBlank()) c.name else row.path,
@@ -216,16 +202,11 @@ fun CategoryTreePickerContent(
                         trailing = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (row.hasChildren && query.isBlank()) {
-                                    IconButton(onClick = {
-                                        expanded = if (row.expanded) expanded - c.id else expanded + c.id
-                                    }) {
-                                        Icon(
-                                            if (row.expanded) AppIcons.Collapse else AppIcons.Expand,
-                                            contentDescription = stringResource(
-                                                if (row.expanded) R.string.action_collapse else R.string.action_expand,
-                                            ),
-                                        )
-                                    }
+                                    RoundIconButton(
+                                        if (row.expanded) AppIcons.Collapse else AppIcons.Expand,
+                                        stringResource(if (row.expanded) R.string.action_collapse else R.string.action_expand),
+                                        { expanded = if (row.expanded) expanded - c.id else expanded + c.id },
+                                    )
                                 }
                                 if (row.selectable && c.id == selectedId) SelectedMark()
                             }
@@ -238,7 +219,7 @@ fun CategoryTreePickerContent(
                 }
                 if (onCreate != null) {
                     item(key = "create-category") {
-                        if (rows.isNotEmpty() || showNoParent) ShelfDivider()
+                        if (rows.isNotEmpty() || showNoParent) FinoraDivider(start = 62.dp, end = 14.dp)
                         ListRow(
                             icon = { RoundIcon(AppIcons.Add, MaterialTheme.colorScheme.primary, size = PICKER_ICON_SIZE.dp) },
                             title = stringResource(R.string.transaction_form_create_category),

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,34 +21,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yehor.finora.designsystem.chart.Bar
+import com.yehor.finora.designsystem.chart.DonutChart
+import com.yehor.finora.designsystem.chart.DonutSlice
 import com.yehor.finora.designsystem.chart.SplitBar
+import com.yehor.finora.designsystem.chart.TrendBars
+import com.yehor.finora.designsystem.chart.WaterfallChart
+import com.yehor.finora.designsystem.chart.WaterfallKind
+import com.yehor.finora.designsystem.chart.WaterfallStep
 import com.yehor.finora.designsystem.chart.WaveChart
 import com.yehor.finora.designsystem.component.button.PrimaryButton
 import com.yehor.finora.designsystem.component.button.RoundIconButton
 import com.yehor.finora.designsystem.component.display.AmountText
 import com.yehor.finora.designsystem.component.display.FinoraSnackbar
+import com.yehor.finora.designsystem.component.input.CalendarMode
+import com.yehor.finora.designsystem.component.input.CalendarPicker
 import com.yehor.finora.designsystem.component.input.FilterPill
+import com.yehor.finora.designsystem.component.input.RemovableChip
+import com.yehor.finora.designsystem.component.input.SearchField
 import com.yehor.finora.designsystem.component.input.SegmentedPill
+import com.yehor.finora.designsystem.component.input.SmallPill
+import com.yehor.finora.designsystem.component.input.TimeWheel
+import com.yehor.finora.designsystem.component.input.Wheel
+import com.yehor.finora.designsystem.component.input.WheelGroup
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.component.list.SectionHeader
+import com.yehor.finora.designsystem.component.list.TileIconShape
 import com.yehor.finora.designsystem.component.navigation.AddFab
 import com.yehor.finora.designsystem.component.navigation.FabMode
 import com.yehor.finora.designsystem.component.navigation.FinoraNavBar
 import com.yehor.finora.designsystem.component.navigation.NavBarItem
 import com.yehor.finora.designsystem.component.navigation.SpeedDialItem
-import com.yehor.finora.designsystem.component.sheet.DetailsSheet
-import com.yehor.finora.designsystem.component.sheet.RangeWheelsContent
-import com.yehor.finora.designsystem.component.sheet.SheetScrim
+import com.yehor.finora.designsystem.component.navigation.TopBar
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.grainyBackground
 import java.time.LocalDate
-import java.time.YearMonth
 
 /**
  * Gallery of every design-system component, light and dark. Later tasks append their
@@ -67,11 +81,15 @@ fun ComponentCatalog(modifier: Modifier = Modifier) {
         TypeScale()
         ChartsSection()
         ControlsSection()
+        ButtonsSection()
         GrainSection()
         ListSection()
+        ListsSection()
         NavigationSection()
         SheetsSection()
         SnackbarSection()
+        DisplaySection()
+        DialogsSection()
     }
 }
 
@@ -184,6 +202,48 @@ private fun ChartsSection(modifier: Modifier = Modifier) {
         )
         Text("Split bar", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
         SplitBar(listOf(5f to finance.income, 3f to finance.expense, 2f to scheme.primary))
+        Text("Donut chart", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+        var donutSelected by remember { mutableStateOf<Int?>(0) }
+        DonutChart(
+            slices = listOf(
+                DonutSlice(520L, finance.expense),
+                DonutSlice(310L, scheme.primary),
+                DonutSlice(170L, finance.income),
+            ),
+            description = "Spending by category",
+            selectedIndex = donutSelected,
+            onSliceClick = { donutSelected = it },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            center = { Text("1 000", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface) },
+        )
+        Text("Trend bars", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+        TrendBars(
+            bars = listOf("J", "F", "M", "A", "M", "J", "J", "A").zip(listOf(420L, 380L, 610L, 0L, 520L, 700L, 450L, 820L))
+                .map { (label, value) -> Bar(label, value) },
+            color = scheme.primary,
+            description = "Monthly spending",
+            onBarClick = {},
+        )
+        ChartCaption("WaterfallChart")
+        WaterfallChart(
+            listOf(
+                WaterfallStep("Start", "218,70", 21870L, WaterfallKind.TOTAL, scheme.surfaceContainerHighest, scheme.onSurface),
+                WaterfallStep("Income", "+184,00", 18400L, WaterfallKind.DELTA, finance.income, finance.income),
+                WaterfallStep("Transfers in", "+20,00", 2000L, WaterfallKind.DELTA, scheme.outline, scheme.onSurfaceVariant),
+                WaterfallStep("Expenses", "-149,59", -14959L, WaterfallKind.DELTA, finance.expense, finance.expense),
+                WaterfallStep("Transfers out", "-30,00", -3000L, WaterfallKind.DELTA, scheme.outlineVariant, scheme.onSurfaceVariant),
+                WaterfallStep("End", "243,11", 24311L, WaterfallKind.TOTAL, scheme.primary, scheme.onSurface, emphasized = true, onClick = {}),
+            ),
+        )
+        ChartCaption("WaterfallChart, crossing zero")
+        WaterfallChart(
+            listOf(
+                WaterfallStep("Start", "-5,00", -500L, WaterfallKind.TOTAL, scheme.surfaceContainerHighest, finance.negative),
+                WaterfallStep("Income", "+10,00", 1000L, WaterfallKind.DELTA, finance.income, finance.income),
+                WaterfallStep("Expenses", "-2,00", -200L, WaterfallKind.DELTA, finance.expense, finance.expense),
+                WaterfallStep("End", "3,00", 300L, WaterfallKind.TOTAL, scheme.primary, scheme.onSurface, emphasized = true),
+            ),
+        )
     }
 }
 
@@ -191,11 +251,19 @@ private fun ChartsSection(modifier: Modifier = Modifier) {
 private fun ChartCaption(text: String) =
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+private val CatalogToday = LocalDate.of(2026, 11, 25)
+
 @Composable
 private fun ControlsSection(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     var segment by remember { mutableStateOf(0) }
     var filter by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+    var wheelHour by remember { mutableStateOf(9) }
+    var wheelMinute by remember { mutableStateOf(5) }
+    var wheelIndex by remember { mutableStateOf(3) }
+    var calendarSingle by remember { mutableStateOf<CalendarMode>(CalendarMode.Single(CatalogToday.minusDays(3))) }
+    var calendarRange by remember { mutableStateOf<CalendarMode>(CalendarMode.Range(CatalogToday.minusDays(10), CatalogToday.minusDays(4))) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Controls", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
         SegmentedPill(listOf("Expense", "Income", "Transfer"), segment, { segment = it })
@@ -205,10 +273,32 @@ private fun ControlsSection(modifier: Modifier = Modifier) {
             FilterPill("Account", active = false, onClick = { filter = true })
             FilterPill("Groceries", active = filter, onClick = {}, onClear = { filter = false })
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterPill("Food", active = false, onClick = {}, leadingIcon = AppIcons.Search)
+            FilterPill("Accounts", active = false, onClick = {}, trailingIcon = AppIcons.Dropdown)
+            FilterPill("Amount", active = false, onClick = {}, enabled = false, disabledReason = "Needs one currency")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallPill("+10 ₴", onClick = {})
+            SmallPill(null, onClick = {}, modifier = Modifier.semantics { contentDescription = "Clear" }, icon = AppIcons.Close)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RemovableChip("Debt", onRemove = {}, removeLabel = "Remove")
+            RemovableChip("Steam", onRemove = {}, removeLabel = "Remove", color = Color(0xFFC4A0FF))
+        }
+        SearchField(query, { query = it }, "Search")
         PrimaryButton("Save", onClick = {})
         PrimaryButton("Disabled", onClick = {}, enabled = false)
         PrimaryButton("Replace data", onClick = {}, destructive = true)
         PrimaryButton("Replace data", onClick = {}, destructive = true, enabled = false)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(scheme.primaryContainer, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+        ) {
+            PrimaryButton("Add account", onClick = {}, fillWidth = false, inverted = true)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RoundIconButton(AppIcons.Search, "Search", {})
             RoundIconButton(AppIcons.Sort, "Sort", {})
@@ -216,6 +306,16 @@ private fun ControlsSection(modifier: Modifier = Modifier) {
         }
         AmountText("1 234,56", MaterialTheme.typography.displayLarge, scheme.onSurface)
         AmountText("-48.20", MaterialTheme.typography.titleLarge, MaterialTheme.finance.negative)
+        Text("Time wheel", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        TimeWheel(wheelHour, wheelMinute, { h, m -> wheelHour = h; wheelMinute = m })
+        Text("Wheel", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        WheelGroup {
+            Wheel(listOf("A", "B", "C", "D", "E", "F"), wheelIndex, { wheelIndex = it }, Modifier.weight(1f))
+        }
+        Text("Calendar (single)", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        CalendarPicker(calendarSingle, { calendarSingle = it }, maxDate = CatalogToday, today = CatalogToday)
+        Text("Calendar (range)", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        CalendarPicker(calendarRange, { calendarRange = it }, maxDate = CatalogToday, today = CatalogToday)
     }
 }
 
@@ -249,7 +349,7 @@ private fun GrainSection(modifier: Modifier = Modifier) {
 private fun ListSection(modifier: Modifier = Modifier) {
     val finance = MaterialTheme.finance
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SectionHeader("Today") { Text("-62,40", style = MaterialTheme.typography.labelMedium, color = finance.expense) }
+        SectionHeader("Today", trailing = { Text("-62,40", style = MaterialTheme.typography.labelMedium, color = finance.expense) })
         GroupedCard {
             ListRow(
                 icon = { RoundIcon(AppIcons.Receipt, finance.expense) },
@@ -265,6 +365,28 @@ private fun ListSection(modifier: Modifier = Modifier) {
                 trailing = { AmountText("+2 400,00", MaterialTheme.typography.titleSmall, finance.income) },
                 onClick = {},
             )
+            ListRow(
+                icon = {
+                    RoundIcon(
+                        AppIcons.Account,
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                        container = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
+                },
+                title = "Neutral badge",
+                subtitle = null,
+                trailing = {},
+                onClick = {},
+            )
+            ListRow(
+                icon = {
+                    RoundIcon(AppIcons.Account, finance.income, shape = TileIconShape)
+                },
+                title = "Account tile",
+                subtitle = null,
+                trailing = {},
+                onClick = {},
+            )
         }
     }
 }
@@ -278,9 +400,9 @@ private fun NavigationSection(modifier: Modifier = Modifier) {
         NavBarItem("Stats", AppIcons.NavStatistics, AppIcons.NavStatisticsSelected),
     )
     val dial = listOf(
-        SpeedDialItem("Transfer", AppIcons.Transfer, {}, primary = false),
-        SpeedDialItem("Income", AppIcons.Add, {}, primary = false),
-        SpeedDialItem("Expense", AppIcons.Remove, {}, primary = true),
+        SpeedDialItem("Transfer", AppIcons.Transfer, {}),
+        SpeedDialItem("Income", AppIcons.Add, {}),
+        SpeedDialItem("Expense", AppIcons.Remove, {}),
     )
     var selected by remember { mutableStateOf(1) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -301,74 +423,8 @@ private fun NavigationSection(modifier: Modifier = Modifier) {
             .height(320.dp)) {
             AddFab(FabMode.COLLAPSED, expanded = true, onToggle = {}, label = "Add", speedDial = dial)
         }
-        Text("Range wheels", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        RangeWheelsContent(
-            initialFrom = YearMonth.of(2025, 11),
-            initialTo = YearMonth.of(2026, 2),
-            today = LocalDate.of(2026, 11, 10),
-            earliest = null,
-            quickOptions = listOf("This month" to {}, "Last 3 months" to {}),
-            onConfirm = { _, _ -> },
-        )
-    }
-}
-
-@Composable
-private fun SheetsSection(modifier: Modifier = Modifier) {
-    val finance = MaterialTheme.finance
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Details sheet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        DetailsSheet(
-            onDismiss = {},
-            handleLabel = "Details",
-            maxHeight = 420.dp,
-            scroll = rememberScrollState(),
-            header = {
-                Row(Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Details",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text("Expense", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            footer = { PrimaryButton("Save", onClick = {}) },
-        ) {
-            GroupedCard {
-                ListRow(
-                    icon = { RoundIcon(AppIcons.Receipt, finance.expense) },
-                    title = "Groceries",
-                    subtitle = "Cash",
-                    trailing = {},
-                    onClick = {},
-                )
-                ListRow(
-                    icon = { RoundIcon(AppIcons.Income, finance.income) },
-                    title = "Salary",
-                    subtitle = null,
-                    trailing = {},
-                    onClick = {},
-                )
-            }
-        }
-        Text("Sheet scrim", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Box(Modifier
-            .fillMaxWidth()
-            .height(120.dp)) {
-            GroupedCard(Modifier.align(Alignment.Center)) {
-                ListRow(
-                    icon = { RoundIcon(AppIcons.Receipt, finance.expense) },
-                    title = "Groceries",
-                    subtitle = "Cash",
-                    trailing = {},
-                    onClick = {},
-                )
-            }
-            SheetScrim(onClick = {})
+        TopBar("Top bar", onBack = {}) {
+            RoundIconButton(AppIcons.Add, "Add", {})
         }
     }
 }
@@ -386,10 +442,10 @@ private fun SnackbarSection(modifier: Modifier = Modifier) {
     }
 }
 
-@Preview(name = "Catalog light", showBackground = true, heightDp = 2900)
+@Preview(name = "Catalog light", showBackground = true, heightDp = 9500)
 @Composable
 private fun ComponentCatalogLightPreview() = PreviewTheme(dark = false) { ComponentCatalog() }
 
-@Preview(name = "Catalog dark", showBackground = true, heightDp = 2900)
+@Preview(name = "Catalog dark", showBackground = true, heightDp = 9500)
 @Composable
 private fun ComponentCatalogDarkPreview() = PreviewTheme(dark = true) { ComponentCatalog() }

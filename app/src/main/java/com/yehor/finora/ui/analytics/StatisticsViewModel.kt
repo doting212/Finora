@@ -10,34 +10,33 @@ import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.analytics.AccountPeriodRow
 import com.yehor.finora.domain.analytics.BucketPlan
 import com.yehor.finora.domain.analytics.BucketUnit
-import com.yehor.finora.domain.analytics.Period
 import com.yehor.finora.domain.analytics.Cell
 import com.yehor.finora.domain.analytics.CurrencyScope
 import com.yehor.finora.domain.analytics.Measure
+import com.yehor.finora.domain.analytics.Period
 import com.yehor.finora.domain.analytics.PeriodCalculator
 import com.yehor.finora.domain.analytics.PeriodKind
 import com.yehor.finora.domain.analytics.PeriodState
-import com.yehor.finora.domain.analytics.ResolvedPeriod
 import com.yehor.finora.domain.analytics.Reports
+import com.yehor.finora.domain.analytics.ResolvedPeriod
 import com.yehor.finora.domain.analytics.ScopeConverter
 import com.yehor.finora.domain.operation.FilterCodec
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.domain.tag.TagMatchMode
+import com.yehor.finora.ui.analytics.StatisticsViewModel.Companion.PREVIEW_THROTTLE_MS
+import com.yehor.finora.ui.common.AccountSelection
 import com.yehor.finora.ui.navigation.KeyedFactory
 import com.yehor.finora.ui.navigation.ResettableTab
+import com.yehor.finora.ui.navigation.StatisticsPreset
 import com.yehor.finora.ui.navigation.TabSharing
 import com.yehor.finora.ui.navigation.TabSnapshot
-import com.yehor.finora.ui.navigation.StatisticsPreset
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.transform
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,7 +44,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 import java.time.YearMonth
@@ -57,7 +59,7 @@ enum class StatsTab { EXPENSES, INCOME, TAGS, ACCOUNTS }
 /** What the user chose on the Statistics shell. Survives rotation and process death. */
 data class StatsControls(
     val tab: StatsTab = StatsTab.EXPENSES,
-    val selectedAccountIds: Set<Long> = emptySet(),
+    val excludedAccountIds: Set<Long> = emptySet(),
     val compare: Boolean = false,
     /** Entered categories from the root down. */
     val path: List<Long> = emptyList(),
@@ -73,6 +75,8 @@ data class FlowTab(
     val report: FlowReport,
     /** The period filter the rows were counted with. */
     val base: TransactionFilter,
+    /** What the by-account and by-tag rows were counted with: [base] narrowed to the opened category. */
+    val breakdownBase: TransactionFilter,
 )
 
 data class TagsTab(
@@ -166,10 +170,10 @@ class StatisticsViewModel @AssistedInject constructor(
             ?: default.tab
         val savedFilter = savedState.get<String>(KEY_TAG_FILTER)
         val tagFilter = if (savedFilter != null) FilterCodec.decode(savedFilter) else default.tagFilter
-        val accounts = savedState.get<String>(KEY_ACCOUNTS).orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toSet()
+        val excluded = savedState.get<String>(KEY_EXCLUDED_ACCOUNTS).orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toSet()
         return StatsControls(
             tab = tab,
-            selectedAccountIds = accounts,
+            excludedAccountIds = excluded,
             compare = savedState.get<Boolean>(KEY_COMPARE) ?: default.compare,
             path = savedState.get<String>(KEY_PATH).orEmpty().split(',').mapNotNull { it.toLongOrNull() },
             tagFilter = tagFilter,
@@ -185,7 +189,7 @@ class StatisticsViewModel @AssistedInject constructor(
 
     private fun persist(c: StatsControls) {
         savedState[KEY_TAB] = c.tab.name
-        savedState[KEY_ACCOUNTS] = c.selectedAccountIds.joinToString(",")
+        savedState[KEY_EXCLUDED_ACCOUNTS] = c.excludedAccountIds.joinToString(",")
         savedState[KEY_COMPARE] = c.compare
         savedState[KEY_PATH] = c.path.joinToString(",")
         savedState[KEY_TAG_FILTER] = FilterCodec.encode(c.tagFilter)
@@ -228,15 +232,13 @@ class StatisticsViewModel @AssistedInject constructor(
     /** Changing tab clears the drill-down path. */
     fun selectTab(tab: StatsTab) = change { it.copy(tab = tab, path = emptyList()) }
 
-    fun toggleAccount(accountId: Long) = change { c ->
+    /** Excluded accounts; normalized against the known accounts when they are known. */
+    fun setExcludedAccounts(excluded: Set<Long>) = change { c ->
+        val universe = latestEnv?.allAccounts?.map { it.id }
         c.copy(
-            selectedAccountIds = if (accountId in c.selectedAccountIds) c.selectedAccountIds - accountId else c.selectedAccountIds + accountId,
+            excludedAccountIds = if (universe != null) AccountSelection.normalize(excluded, universe) else excluded,
             path = emptyList(),
         )
-    }
-
-    fun clearAccounts() = change {
-        it.copy(selectedAccountIds = emptySet(), path = emptyList())
     }
 
     fun setCompare(on: Boolean) = change { it.copy(compare = on) }
@@ -338,8 +340,12 @@ class StatisticsViewModel @AssistedInject constructor(
 
     // ---- Content ----
 
+    /** The filter's account ids: empty when nothing is excluded, otherwise every account still shown. */
+    private fun accountIds(env: AnalyticsEnv, controls: StatsControls): Set<Long> =
+        AccountSelection.toFilterIds(controls.excludedAccountIds, env.allAccounts.map { it.id })
+
     private fun content(env: AnalyticsEnv, controls: StatsControls): Flow<StatisticsUiState> {
-        val scope: CurrencyScope = resolveScope(controls.selectedAccountIds, env.allAccounts, env.display)
+        val scope: CurrencyScope = resolveScope(accountIds(env, controls), env.allAccounts, env.display)
         val previous = if (controls.compare && controls.tab != StatsTab.ACCOUNTS) {
             PeriodCalculator.resolve(PeriodCalculator.previous(env.period.period), env.zone, env.firstDayOfWeek)
         } else {
@@ -374,22 +380,23 @@ class StatisticsViewModel @AssistedInject constructor(
         val base = TransactionFilter(
             from = env.period.from,
             toExclusive = env.period.toExclusive,
-            accountIds = controls.selectedAccountIds,
+            accountIds = accountIds(env, controls),
         )
         val previousBase = previous?.let {
-            TransactionFilter(from = it.from, toExclusive = it.toExclusive, accountIds = controls.selectedAccountIds)
+            TransactionFilter(from = it.from, toExclusive = it.toExclusive, accountIds = accountIds(env, controls))
         }
         val path = controls.path
+        val breakdownBase = AnalyticsFilters.breakdownBase(base, env.categories, path)
         val current = analytics.observeByCategory(base, measure).asRows()
         val before = previousBase?.let { analytics.observeByCategory(it, measure).asRows() } ?: flowOf(null)
         return combine(
             current,
             before,
-            analytics.observeByAccount(base, measure).asRows(),
-            analytics.observeByTag(base, measure).asRows(),
+            analytics.observeByAccount(breakdownBase, measure).asRows(),
+            analytics.observeByTag(breakdownBase, measure).asRows(),
         ) { cur, prev, byAccount, byTag ->
             val report = ReportBuilder.flow(env, scope, measure, cur, prev, byAccount, byTag, path)
-            StatsContent.Flows(FlowTab(report, base)) to cellsOf(report)
+            StatsContent.Flows(FlowTab(report, base, breakdownBase)) to cellsOf(report)
         }
     }
 
@@ -417,9 +424,9 @@ class StatisticsViewModel @AssistedInject constructor(
         } else {
             null
         }
-        val scope = resolveScope(controls.selectedAccountIds, env.allAccounts, env.display)
+        val scope = resolveScope(accountIds(env, controls), env.allAccounts, env.display)
         val base = TransactionFilter(
-            accountIds = controls.selectedAccountIds,
+            accountIds = accountIds(env, controls),
             categoryIds = controls.path.lastOrNull()?.let { setOf(it) } ?: emptySet(),
         )
         val converter = ScopeConverter(scope, env.table, env.now)
@@ -455,7 +462,7 @@ class StatisticsViewModel @AssistedInject constructor(
         // A picked tag that was deleted since does not count (it has no chip to remove it by).
         val knownTags = env.tags.map { it.id }.toSet()
         val chosen = controls.tagFilter.let { it.copy(tagIds = it.tagIds.filter(knownTags::contains).toSet()) }
-        val effectiveAccountIds = if (chosen.accountIds.isNotEmpty()) chosen.accountIds else controls.selectedAccountIds
+        val effectiveAccountIds = if (chosen.accountIds.isNotEmpty()) chosen.accountIds else accountIds(env, controls)
         val filter = chosen.copy(
             from = env.period.from,
             toExclusive = env.period.toExclusive,
@@ -531,12 +538,8 @@ class StatisticsViewModel @AssistedInject constructor(
     private fun accounts(env: AnalyticsEnv, controls: StatsControls): Flow<Pair<StatsContent, Collection<Cell>>> =
         analytics.observeAccountsOverview(env.period).map { rows ->
             val byId = rows.associateBy { it.accountId }
-            val filteredAccounts = if (controls.selectedAccountIds.isEmpty()) {
-                env.accounts
-            } else {
-                env.accounts.filter { it.account.id in controls.selectedAccountIds }
-            }
-            val views = filteredAccounts
+            // The Accounts tab has no account filter button, so it always lists every account.
+            val views = env.accounts
                 .map { it.account }
                 .sortedWith(compareBy({ it.status }, { it.name.lowercase() }))
                 .mapNotNull { account -> byId[account.id]?.let { AccountPeriodView(account, it) } }
@@ -551,7 +554,7 @@ class StatisticsViewModel @AssistedInject constructor(
 
     companion object {
         private const val KEY_TAB = "stats_tab"
-        private const val KEY_ACCOUNTS = "stats_accounts"
+        private const val KEY_EXCLUDED_ACCOUNTS = "stats_excluded_accounts"
         private const val KEY_COMPARE = "stats_compare"
         private const val KEY_PATH = "stats_path"
         private const val KEY_TAG_FILTER = "stats_tag_filter"

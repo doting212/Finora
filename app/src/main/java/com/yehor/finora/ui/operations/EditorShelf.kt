@@ -6,7 +6,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -82,7 +82,6 @@ internal fun EditorScaffold(
     topBar: @Composable () -> Unit,
     amount: @Composable ColumnScope.(EditorLayout) -> Unit,
     keypad: @Composable ColumnScope.(EditorLayout) -> Unit,
-    shelfKindLabel: String,
     shelfScroll: ScrollState,
     shelfContent: @Composable ColumnScope.() -> Unit,
     shelfFooter: @Composable ColumnScope.() -> Unit,
@@ -116,25 +115,25 @@ internal fun EditorScaffold(
                 ctaEnabled = true,
                 onCta = { onStageChange(EditorStage.DETAILS) },
                 amountProgress = { progress },
+                // The same scrim dims the status bar and top bar band behind ✕, the kind pill and the ⋯ menu,
+                // so the screen is one even tone while those controls stay bright and usable.
+                topBackdrop = {
+                    ShelfScrim(open, reduceMotion, Modifier.height(statusTop + TopBarClearance)) {
+                        onStageChange(EditorStage.AMOUNT)
+                    }
+                },
             )
 
-            AnimatedVisibility(
-                visible = open,
-                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(300)),
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(250)),
-            ) {
-                // The scrim starts under the top bar so ✕, the kind pill and the ⋯ menu stay usable with the shelf up.
-                SheetScrim(
-                    onClick = { onStageChange(EditorStage.AMOUNT) },
-                    modifier = Modifier.padding(top = statusTop + TopBarClearance),
-                )
+            // The scrim starts under the top bar so ✕, the kind pill and the ⋯ menu stay usable with the shelf up.
+            ShelfScrim(open, reduceMotion, Modifier.padding(top = statusTop + TopBarClearance)) {
+                onStageChange(EditorStage.AMOUNT)
             }
 
             AnimatedVisibility(
                 visible = open,
                 modifier = Modifier.align(Alignment.BottomCenter),
-                enter = if (reduceMotion) fadeIn(tween(150)) else slideInVertically(tween(380)) { it },
-                exit = if (reduceMotion) fadeOut(tween(150)) else slideOutVertically(tween(300)) { it },
+                enter = if (reduceMotion) fadeIn(FinoraMotion.reducedFade()) else slideInVertically(FinoraMotion.editorEnter()) { it },
+                exit = if (reduceMotion) fadeOut(FinoraMotion.reducedFade()) else slideOutVertically(FinoraMotion.editorExit()) { it },
             ) {
                 DetailsSheet(
                     onDismiss = { onStageChange(EditorStage.AMOUNT) },
@@ -143,7 +142,9 @@ internal fun EditorScaffold(
                     scroll = shelfScroll,
                     header = {
                         Row(
-                            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -152,11 +153,6 @@ internal fun EditorScaffold(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                shelfKindLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     },
                     footer = shelfFooter,
@@ -164,8 +160,25 @@ internal fun EditorScaffold(
                 )
             }
 
-            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { overlay() }
+            Box(Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()) { overlay() }
         }
     }
 }
 
+@Composable
+private fun ShelfScrim(
+    open: Boolean,
+    reduceMotion: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = open,
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(FinoraMotion.editorExit()),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(FinoraMotion.fade()),
+    ) {
+        SheetScrim(onClick = onClick, modifier = modifier)
+    }
+}

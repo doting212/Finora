@@ -3,52 +3,45 @@ package com.yehor.finora.ui.operations
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yehor.finora.R
-import com.yehor.finora.ui.navigation.ShellFabClearance
-import com.yehor.finora.designsystem.component.button.PrimaryButton
 import com.yehor.finora.designsystem.component.display.AmountText
+import com.yehor.finora.designsystem.component.display.EmptyState
+import com.yehor.finora.designsystem.component.list.FinoraVerticalDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
-import com.yehor.finora.designsystem.component.list.RoundIcon
+import com.yehor.finora.designsystem.component.list.sliceShape
 import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.domain.model.OperationType
+import com.yehor.finora.domain.money.Currency
 import com.yehor.finora.domain.money.Money
 import com.yehor.finora.domain.operation.CurrencySummary
 import com.yehor.finora.domain.operation.DayGroup
@@ -56,8 +49,10 @@ import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.ui.accounts.NotIncludedLine
 import com.yehor.finora.ui.accounts.formatDate
 import com.yehor.finora.ui.common.TransactionRow
+import com.yehor.finora.ui.navigation.ShellFabClearance
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 private const val MINUS = "−"
 
@@ -130,10 +125,10 @@ internal fun TransactionsList(
     // Keyed on the source's identity: TransactionsScreen builds a new RowSource on every recomposition (an in-place edit
     // included), so sections are rebuilt then and a day net never goes stale. Recompositions of this list alone reuse them.
     val sections = remember(source) { buildSections(source) }
-    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp + ShellFabClearance)) {
+    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = shellBottomPadding + 8.dp + ShellFabClearance)) {
         if (state.filter.isActive && state.summary.isNotEmpty()) {
             item(key = "summary", contentType = "summary") {
-                SummaryCard(state, Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+                SummaryCard(state, Modifier.padding(horizontal = FinoraSpacing.screen, vertical = 8.dp))
             }
         }
         sections.forEach { section ->
@@ -150,12 +145,12 @@ internal fun TransactionsList(
                 // get() (not peek) so Paging prefetches around the rows that are actually composed.
                 val entry = source.get(start + i) as? TransactionListRow.Entry ?: return@items
                 SegmentedRow(
-                    first = i == 0,
-                    last = i == rowCount - 1,
+                    index = i,
+                    count = rowCount,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .padding(top = if (section.group == null && i == 0) 8.dp else 0.dp),
+                        .padding(horizontal = FinoraSpacing.screen)
+                        .padding(top = if (i > 0) 2.dp else if (section.group == null) 8.dp else 0.dp),
                 ) {
                     TransactionRow(item = entry.item, onClick = { onOpenTransaction(entry.item) })
                 }
@@ -164,55 +159,16 @@ internal fun TransactionsList(
     }
 }
 
-private val SegmentBorderExtension = 30.dp
-
-/**
- * One row of a day's card. Stacked, the segments look like a single [GroupedCard]: only the first has rounded top
- * corners, only the last rounded bottom corners, and the hairline is stroked past the open sides (and clipped away)
- * so no line shows at the joints.
- */
+/** One row of a day's list: its own [sliceShape] slice (fill and hairline), 2dp from its neighbours. */
 @Composable
-private fun SegmentedRow(first: Boolean, last: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val corner = 22.dp
-    val shape = RoundedCornerShape(
-        topStart = if (first) corner else 0.dp,
-        topEnd = if (first) corner else 0.dp,
-        bottomEnd = if (last) corner else 0.dp,
-        bottomStart = if (last) corner else 0.dp,
-    )
-    val border = hairline(MaterialTheme.finance.isDark)
+private fun SegmentedRow(index: Int, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = sliceShape(index, count)
     Column(
         modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer, shape)
-            .drawWithContent {
-                drawContent()
-                val stroke = border.width.toPx()
-                val half = stroke / 2f
-                val ext = SegmentBorderExtension.toPx()
-                val radius = (corner.toPx() - half).coerceAtLeast(0f)
-                val top = if (first) half else -ext
-                val bottom = if (last) size.height - half else size.height + ext
-                val topRadius = if (first) CornerRadius(radius) else CornerRadius.Zero
-                val bottomRadius = if (last) CornerRadius(radius) else CornerRadius.Zero
-                val path = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            left = half,
-                            top = top,
-                            right = size.width - half,
-                            bottom = bottom,
-                            topLeftCornerRadius = topRadius,
-                            topRightCornerRadius = topRadius,
-                            bottomRightCornerRadius = bottomRadius,
-                            bottomLeftCornerRadius = bottomRadius,
-                        ),
-                    )
-                }
-                drawPath(path, border.brush, style = Stroke(stroke))
-            },
+            .border(hairline(MaterialTheme.finance.isDark), shape),
     ) {
-        if (!first) RowDivider()
         content()
     }
 }
@@ -245,7 +201,9 @@ private fun DayHeader(group: DayGroup, net: Money?) {
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
         )
         if (net != null) {
             val minor = net.amountMinor
@@ -280,22 +238,32 @@ internal fun SummaryCard(state: TransactionsUiState, modifier: Modifier = Modifi
                 pluralStringResource(R.plurals.analytics_operations, count, count),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp).semantics { heading() },
+                modifier = Modifier
+                    .padding(horizontal = 14.dp)
+                    .semantics { heading() },
             )
             val multiCurrency = state.summary.size > 1
             state.summary.forEach { summary -> SummaryRow(summary, showCurrency = multiCurrency) }
             state.convertedSummary?.let { converted ->
+                val display = (converted.net ?: converted.income ?: converted.expense)?.currency
+                if (display != null) {
+                    // Same figures as the rows above, in the display currency, marked as an estimate.
+                    SummaryFigures(
+                        label = APPROX + " " + display.code,
+                        currency = display,
+                        income = converted.income?.amountMinor,
+                        expense = converted.expense?.amountMinor,
+                        net = converted.net?.amountMinor,
+                    )
+                }
                 Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val parts = listOfNotNull(
-                        converted.income?.let { stringResource(R.string.valuation_converted_income, it.format()) },
-                        converted.expense?.let { stringResource(R.string.valuation_converted_expense, it.format()) },
-                        converted.net?.let { stringResource(R.string.valuation_converted_net, it.format()) },
-                    )
-                    Text(
-                        if (parts.isEmpty()) stringResource(R.string.valuation_unavailable) else parts.joinToString("  "),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (display == null) {
+                        Text(
+                            stringResource(R.string.valuation_unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (converted.outdated) {
                         Text(
                             stringResource(R.string.valuation_outdated, formatDate(converted.oldestFetchedAt)),
@@ -312,22 +280,33 @@ internal fun SummaryCard(state: TransactionsUiState, modifier: Modifier = Modifi
 
 @Composable
 private fun SummaryRow(summary: CurrencySummary, showCurrency: Boolean) {
-    val currency = summary.currency
-    val net = summary.income.amountMinor - summary.expense.amountMinor
+    SummaryFigures(
+        label = if (showCurrency) summary.currency.code else null,
+        currency = summary.currency,
+        income = summary.income.amountMinor,
+        expense = summary.expense.amountMinor,
+        net = summary.income.amountMinor - summary.expense.amountMinor,
+    )
+}
+
+/** Income, expenses and net side by side under an optional [label]; a missing figure shows a dash. */
+@Composable
+private fun SummaryFigures(label: String?, currency: Currency, income: Long?, expense: Long?, net: Long?) {
     val netText = when {
+        net == null -> DASH
         net > 0 -> "+" + Money(net, currency).format()
         net < 0 -> MINUS + Money(-net, currency).format()
         else -> Money(0, currency).format()
     }
     val netColor = when {
+        net == null || net == 0L -> MaterialTheme.colorScheme.onSurface
         net > 0 -> MaterialTheme.finance.income
-        net < 0 -> MaterialTheme.finance.expense
-        else -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.finance.expense
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (showCurrency) {
+        if (label != null) {
             Text(
-                currency.code,
+                label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 14.dp),
@@ -336,33 +315,25 @@ private fun SummaryRow(summary: CurrencySummary, showCurrency: Boolean) {
         Row(Modifier.fillMaxWidth()) {
             SummaryFigure(
                 stringResource(R.string.transactions_summary_income_label),
-                "+" + summary.income.format(),
+                income?.let { "+" + Money(it, currency).format() } ?: DASH,
                 MaterialTheme.finance.income,
                 Modifier.weight(1f),
             )
-            SummaryDivider()
+            FinoraVerticalDivider(Modifier.align(Alignment.CenterVertically), height = 36.dp)
             SummaryFigure(
                 stringResource(R.string.transactions_summary_expense_label),
-                MINUS + summary.expense.format(),
+                expense?.let { MINUS + Money(it, currency).format() } ?: DASH,
                 MaterialTheme.colorScheme.onSurface,
                 Modifier.weight(1f),
             )
-            SummaryDivider()
+            FinoraVerticalDivider(Modifier.align(Alignment.CenterVertically), height = 36.dp)
             SummaryFigure(stringResource(R.string.dashboard_net), netText, netColor, Modifier.weight(1f))
         }
     }
 }
 
-@Composable
-private fun RowScope.SummaryDivider() {
-    Box(
-        Modifier
-            .width(1.dp)
-            .height(36.dp)
-            .align(Alignment.CenterVertically)
-            .background(hairline(MaterialTheme.finance.isDark).brush),
-    )
-}
+private const val APPROX = "≈"
+private const val DASH = "—"
 
 @Composable
 private fun SummaryFigure(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
@@ -383,32 +354,13 @@ private fun SummaryFigure(label: String, value: String, color: Color, modifier: 
 // ---- Empty ----
 
 @Composable
-internal fun EmptyState(filtered: Boolean, onClearFilters: () -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoundIcon(
-                if (filtered) AppIcons.SearchEmpty else AppIcons.Receipt,
-                MaterialTheme.colorScheme.onSurfaceVariant,
-                size = 64.dp,
-            )
-            Text(
-                stringResource(if (filtered) R.string.transactions_empty_filter_title else R.string.transactions_empty_title),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            Text(
-                stringResource(if (filtered) R.string.transactions_empty_filter_body else R.string.transactions_empty_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Box(Modifier.padding(top = 12.dp).width(240.dp)) {
-                PrimaryButton(
-                    text = stringResource(if (filtered) R.string.transactions_clear_filters else R.string.transactions_add),
-                    onClick = if (filtered) onClearFilters else onAdd,
-                )
-            }
-        }
-    }
+internal fun TransactionsEmptyState(filtered: Boolean, onClearFilters: () -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyState(
+        icon = if (filtered) AppIcons.SearchEmpty else AppIcons.Receipt,
+        title = stringResource(if (filtered) R.string.transactions_empty_filter_title else R.string.transactions_empty_title),
+        body = stringResource(if (filtered) R.string.transactions_empty_filter_body else R.string.transactions_empty_body),
+        modifier = modifier,
+        actionLabel = stringResource(if (filtered) R.string.transactions_clear_filters else R.string.transactions_add),
+        onAction = if (filtered) onClearFilters else onAdd,
+    )
 }

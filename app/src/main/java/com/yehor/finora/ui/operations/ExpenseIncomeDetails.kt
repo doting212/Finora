@@ -1,22 +1,34 @@
 package com.yehor.finora.ui.operations
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.PrimaryButton
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.motion.pressScale
+import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.domain.category.CategoryTree
 import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.model.CategoryType
@@ -70,9 +82,29 @@ internal fun ColumnScope.ExpenseIncomeDetailsBody(
     val scheduleId = state.recurringScheduleId
     val scheduleName = state.recurringScheduleName
     if (scheduleId != null && scheduleName != null && onOpenSchedule != null) {
-        TextButton(onClick = { onOpenSchedule(scheduleId) }) {
-            Icon(AppIcons.Recurring, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-            Text(stringResource(R.string.transaction_form_created_by_schedule, scheduleName))
+        // TextAction has no icon slot and this is its only user, so the pill is composed here.
+        val interaction = remember { MutableInteractionSource() }
+        Row(
+            Modifier
+                .heightIn(min = 48.dp)
+                .pressScale(interaction)
+                .clip(PillShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = { onOpenSchedule(scheduleId) },
+                )
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(AppIcons.Recurring, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+                stringResource(R.string.transaction_form_created_by_schedule, scheduleName),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
     GroupedCard(Modifier.fillMaxWidth()) {
@@ -91,7 +123,7 @@ internal fun ColumnScope.ExpenseIncomeDetailsBody(
             supportingIsError = accountNoteIsError,
             onClick = { pickers.account = true },
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         CategoryShelfRow(
             tree = tree,
             categoryType = categoryType,
@@ -100,7 +132,7 @@ internal fun ColumnScope.ExpenseIncomeDetailsBody(
             showError = TransactionDraftError.CATEGORY_MISSING in state.errors && state.amountText.isNotBlank(),
             onClick = { pickers.category = true },
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         DateShelfRow(
             date = state.date,
             time = state.time,
@@ -109,7 +141,7 @@ internal fun ColumnScope.ExpenseIncomeDetailsBody(
             onDateChange = actions.onDateChange,
             onTimeChange = actions.onTimeChange,
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         NoteShelfRow(
             label = stringResource(R.string.transaction_form_merchant_description),
             hint = stringResource(R.string.transaction_form_description_hint),
@@ -117,7 +149,7 @@ internal fun ColumnScope.ExpenseIncomeDetailsBody(
             isTooLong = TransactionDraftError.DESCRIPTION_TOO_LONG in state.errors,
             onChange = actions.onDescriptionChange,
         )
-        ShelfDivider()
+        FinoraDivider(start = 62.dp, end = 14.dp)
         TagsShelfRow(
             allTags = state.allTags,
             selectedTagIds = state.selectedTagIds,

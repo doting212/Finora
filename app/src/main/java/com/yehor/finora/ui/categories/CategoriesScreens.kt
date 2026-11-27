@@ -15,24 +15,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,16 +30,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -60,17 +45,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
 import com.yehor.finora.data.repo.DeletionImpact
 import com.yehor.finora.data.repo.ReassignTarget
-import com.yehor.finora.designsystem.component.button.PrimaryButton
 import com.yehor.finora.designsystem.component.button.RoundIconButton
+import com.yehor.finora.designsystem.component.button.TextAction
+import com.yehor.finora.designsystem.component.dialog.DialogSurface
+import com.yehor.finora.designsystem.component.dialog.FinoraAlert
+import com.yehor.finora.designsystem.component.display.EmptyState
 import com.yehor.finora.designsystem.component.input.SegmentedPill
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
+import com.yehor.finora.designsystem.component.list.RowControl
+import com.yehor.finora.designsystem.component.list.SelectableRow
+import com.yehor.finora.designsystem.component.navigation.TopBar
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
 import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
-import com.yehor.finora.designsystem.theme.PillShape
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.domain.category.Category
@@ -80,9 +72,9 @@ import com.yehor.finora.ui.common.CategoryPickerModel
 import com.yehor.finora.ui.common.CategoryTreePicker
 import com.yehor.finora.ui.common.ColorPalette
 import com.yehor.finora.ui.common.IconBadge
-import com.yehor.finora.ui.common.OrganizeTopBar
 import com.yehor.finora.ui.common.PickerMode
 import com.yehor.finora.ui.common.PickerRow
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 private val TabOrder = listOf(CategoryType.EXPENSE, CategoryType.INCOME, CategoryType.TRANSFER)
 
@@ -165,7 +157,7 @@ internal fun CategoriesContent(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            OrganizeTopBar(stringResource(R.string.categories_title), onBack) {
+            TopBar(stringResource(R.string.categories_title), onBack) {
                 RoundIconButton(AppIcons.Add, stringResource(R.string.categories_add), { onAdd(state.type, null) })
             }
         },
@@ -174,7 +166,7 @@ internal fun CategoriesContent(
             Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 8.dp, bottom = shellBottomPadding + 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "tabs") {
@@ -186,14 +178,21 @@ internal fun CategoriesContent(
             }
             if (groups.isEmpty()) {
                 item(key = "empty") {
-                    EmptyCategories(onAdd = { onAdd(state.type, null) })
+                    EmptyState(
+                        icon = AppIcons.Category,
+                        title = stringResource(R.string.categories_empty),
+                        body = stringResource(R.string.category_empty_hint),
+                        modifier = Modifier.fillParentMaxHeight(0.75f),
+                        actionLabel = stringResource(R.string.categories_add),
+                        onAction = { onAdd(state.type, null) },
+                    )
                 }
             } else {
                 item(key = "tree") {
                     GroupedCard(if (reduceMotion) Modifier else Modifier.animateContentSize()) {
                         groups.forEachIndexed { groupIndex, group ->
                             if (groupIndex > 0) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                FinoraDivider()
                             }
                             group.forEach { row ->
                                 // Keyed by id: expanding a parent inserts rows without re-running (or
@@ -214,36 +213,6 @@ internal fun CategoriesContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun EmptyCategories(onAdd: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 40.dp, horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            AppIcons.Category,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(48.dp),
-        )
-        Text(
-            stringResource(R.string.categories_empty),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            stringResource(R.string.category_empty_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        PrimaryButton(stringResource(R.string.categories_add), onAdd)
     }
 }
 
@@ -280,21 +249,15 @@ private fun CategoryListRow(
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (row.hasChildren) {
-                    IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            AppIcons.Expand,
-                            contentDescription = stringResource(if (row.expanded) R.string.action_collapse else R.string.action_expand),
-                            modifier = Modifier.graphicsLayer { rotationZ = chevron.value },
-                        )
-                    }
+                    RoundIconButton(
+                        AppIcons.Expand,
+                        stringResource(if (row.expanded) R.string.action_collapse else R.string.action_expand),
+                        onToggle,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevron.value },
+                    )
                 }
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            AppIcons.More,
-                            contentDescription = stringResource(R.string.action_more_options)
-                        )
-                    }
+                    RoundIconButton(AppIcons.More, stringResource(R.string.action_more_options), { menu = true })
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (CategoryFormLogic.canAddSubcategory(row.level)) {
                             DropdownMenuItem(
@@ -338,32 +301,21 @@ private fun DeleteCategoryDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        title = { Text(stringResource(R.string.category_delete_title)) },
-        text = {
+    FinoraAlert(
+        title = stringResource(R.string.category_delete_title),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        confirmLabel = stringResource(R.string.action_delete),
+        destructive = true,
+        body = {
             DeleteDialogBody(
                 state = state,
                 onUncategorized = onUncategorized,
                 onSuggested = onSuggested,
                 onChooseOther = onChooseOther,
                 onReviewTransactions = onReviewTransactions,
-                modifier = Modifier.verticalScroll(rememberScrollState()),
             )
         },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                shape = PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) { Text(stringResource(R.string.action_delete)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -413,43 +365,41 @@ internal fun DeleteDialogBody(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onReviewTransactions, modifier = Modifier.heightIn(min = 44.dp)) {
-                    Text(stringResource(R.string.category_delete_review_transactions))
-                }
+                TextAction(stringResource(R.string.category_delete_review_transactions), onClick = onReviewTransactions)
             }
             Text(
                 stringResource(R.string.category_delete_target),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.semantics { heading() },
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val options = buildList<@Composable (Int, Int) -> Unit> {
+            GroupedCard(Modifier.fillMaxWidth()) {
+                val options = buildList<@Composable () -> Unit> {
                     if (impact.suggestedTarget != null && state.suggestedName != null) {
-                        add { i, n ->
-                            TargetOption(
-                                state.suggestedName, selected == DeleteTargetOption.SUGGESTED, onSuggested,
-                                categoryGroupShape(i, n),
-                            )
+                        add {
+                            TargetOption(state.suggestedName, selected == DeleteTargetOption.SUGGESTED, onSuggested)
                         }
                     }
-                    add { i, n ->
+                    add {
                         TargetOption(
                             stringResource(R.string.picker_uncategorized),
-                            selected == DeleteTargetOption.UNCATEGORIZED, onUncategorized, categoryGroupShape(i, n),
+                            selected == DeleteTargetOption.UNCATEGORIZED, onUncategorized,
                         )
                     }
-                    add { i, n ->
+                    add {
                         TargetOption(
                             if (selected == DeleteTargetOption.OTHER && state.targetName != null) {
                                 stringResource(R.string.category_delete_target_chosen, state.targetName)
                             } else {
                                 stringResource(R.string.category_delete_choose_other)
                             },
-                            selected == DeleteTargetOption.OTHER, onChooseOther, categoryGroupShape(i, n),
+                            selected == DeleteTargetOption.OTHER, onChooseOther,
                         )
                     }
                 }
-                options.forEachIndexed { index, option -> option(index, options.size) }
+                options.forEachIndexed { index, option ->
+                    if (index > 0) FinoraDivider(start = 14.dp, end = 14.dp)
+                    option()
+                }
             }
         }
         Text(
@@ -483,25 +433,14 @@ private fun ImpactLine(icon: ImageVector, text: String) {
 }
 
 @Composable
-private fun TargetOption(label: String, selected: Boolean, onClick: () -> Unit, shape: androidx.compose.ui.graphics.Shape) {
-    Surface(
-        shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
-    ) {
-        Row(
-            Modifier
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = selected, onClick = null)
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
-        }
-    }
+private fun TargetOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    SelectableRow(
+        title = label,
+        selected = selected,
+        onClick = onClick,
+        control = RowControl.Radio,
+        controlAtStart = true,
+    )
 }
 
 // ---- Previews ----
@@ -556,7 +495,7 @@ private fun CategoriesEmptyPreviewDark() = CategoriesPreview(dark = true, empty 
 @Composable
 private fun DeletePreview(dark: Boolean) {
     PreviewTheme(dark) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(28.dp)) {
+        DialogSurface {
             DeleteDialogBody(
                 state = DeleteDialogState(
                     categoryId = 1, categoryName = "Food", type = CategoryType.EXPENSE,
@@ -565,7 +504,6 @@ private fun DeletePreview(dark: Boolean) {
                     icon = "restaurant", color = null,
                 ),
                 onUncategorized = {}, onSuggested = {}, onChooseOther = {}, onReviewTransactions = {},
-                modifier = Modifier.padding(24.dp),
             )
         }
     }

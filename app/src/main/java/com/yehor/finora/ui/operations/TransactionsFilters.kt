@@ -1,8 +1,11 @@
 package com.yehor.finora.ui.operations
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,17 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,34 +25,32 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.input.FilterPill
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
-import com.yehor.finora.designsystem.component.list.ListRow
+import com.yehor.finora.designsystem.component.list.RowControl
+import com.yehor.finora.designsystem.component.list.SelectableRow
+import com.yehor.finora.designsystem.component.sheet.DateRangeResult
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
-import com.yehor.finora.designsystem.icon.AppIcons
-import com.yehor.finora.designsystem.theme.finance
-import com.yehor.finora.designsystem.theme.hairline
+import com.yehor.finora.designsystem.component.sheet.RangeWheelsSheet
+import com.yehor.finora.designsystem.component.sheet.SheetHeader
+import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.domain.model.OperationType
 import com.yehor.finora.domain.money.Money
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionSort
 import com.yehor.finora.domain.tag.TagMatchMode
-import com.yehor.finora.ui.analytics.AccountSelector
-import com.yehor.finora.ui.common.DateRangePickerDialog
+import com.yehor.finora.ui.common.AccountSelection
+import com.yehor.finora.ui.common.AccountsPill
+import com.yehor.finora.ui.common.AccountsSheet
 import com.yehor.finora.ui.common.compactRangeLabel
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.TemporalAdjusters
@@ -93,92 +88,27 @@ internal fun SortSheet(
     onDismiss: () -> Unit,
 ) {
     FinoraSheet(onDismiss) {
-        SheetTitle(stringResource(R.string.sort_title))
+        SheetHeader(stringResource(R.string.sort_title))
         GroupedCard(Modifier.fillMaxWidth()) {
             TransactionSort.entries.forEachIndexed { index, option ->
                 val enabled = amountAvailable || !option.isAmount()
-                if (index > 0) RowDivider()
-                ListRow(
-                    icon = { RadioButton(selected = option == sort, onClick = null, enabled = enabled) },
+                if (index > 0) FinoraDivider(start = 14.dp, end = 14.dp)
+                SelectableRow(
                     title = stringResource(option.labelRes()),
-                    subtitle = null,
-                    trailing = {},
-                    onClick = if (enabled) {
-                        {
-                            onSelect(option)
-                            onDismiss()
-                        }
-                    } else {
-                        null
+                    selected = option == sort,
+                    onClick = {
+                        onSelect(option)
+                        onDismiss()
                     },
-                    modifier = Modifier
-                        .semantics { role = Role.RadioButton; selected = option == sort }
-                        .alpha(if (enabled) 1f else 0.38f),
+                    control = RowControl.Radio,
+                    controlAtStart = true,
+                    enabled = enabled,
+                    disabledReason = stringResource(R.string.filter_amount_disabled_hint),
                 )
             }
         }
-        if (!amountAvailable) {
-            Text(
-                stringResource(R.string.filter_amount_disabled_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-            )
-        }
         Box(Modifier.height(16.dp))
     }
-}
-
-@Composable
-internal fun SheetTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp).semantics { heading() },
-    )
-}
-
-@Composable
-internal fun RowDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 14.dp).height(1.dp).background(hairline(MaterialTheme.finance.isDark).brush))
-}
-
-// ---- Search ----
-
-@Composable
-internal fun SearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    val focusManager = LocalFocusManager.current
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().border(hairline(MaterialTheme.finance.isDark), CircleShape),
-        placeholder = { Text(stringResource(R.string.transactions_search_hint)) },
-        leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
-        trailingIcon = if (value.isNotEmpty()) {
-            {
-                IconButton(onClick = { onValueChange("") }) {
-                    Icon(AppIcons.Close, contentDescription = stringResource(R.string.action_remove))
-                }
-            }
-        } else {
-            null
-        },
-        singleLine = true,
-        shape = CircleShape,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            focusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    )
 }
 
 // ---- Filter bar ----
@@ -200,12 +130,40 @@ internal fun FilterBar(
     modifier: Modifier = Modifier,
 ) {
     val filter = state.filter
+    val accountUniverse = state.accounts.map { it.id }
+    var showAccounts by rememberSaveable { mutableStateOf(false) }
+    // An amount range needs one currency in scope; a tap on the dimmed pill explains why.
+    var amountHint by rememberSaveable { mutableStateOf(false) }
+    val amountEnabled = state.scopeCurrency != null
+    LaunchedEffect(amountEnabled) { if (amountEnabled) amountHint = false }
+    val reduceMotion = rememberReduceMotion()
+    // The accounts pill arrives with the accounts, in front of «Тип операции». LazyRow keeps the
+    // first visible key in place, which would leave the new pill off the left edge; bring it in.
+    val rowState = rememberLazyListState()
+    val showAccountsPill = state.accounts.size > 1
+    LaunchedEffect(showAccountsPill) {
+        // Index 0 or 1 depending on whether the row has re-measured yet; scrollToItem forgets the
+        // tracked key, so index 0 is the accounts pill either way. A row the user scrolled stays put.
+        if (showAccountsPill && rowState.firstVisibleItemIndex <= 1 && rowState.firstVisibleItemScrollOffset == 0) {
+            rowState.scrollToItem(0)
+        }
+    }
+    Column(modifier) {
     LazyRow(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
+        state = rowState,
+        contentPadding = PaddingValues(horizontal = FinoraSpacing.screen, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showAccountsPill) {
+            item(key = "accounts") {
+                AccountsPill(
+                    accounts = state.accounts,
+                    excluded = AccountSelection.fromFilterIds(filter.accountIds, accountUniverse),
+                    onClick = { showAccounts = true },
+                )
+            }
+        }
         item(key = "type") {
             val names = filter.types.map { stringResource(it.labelRes()) }
             FilterPill(
@@ -217,24 +175,11 @@ internal fun FilterBar(
         }
         item(key = "date") {
             FilterPill(
-                label = dateLabel(filter) ?: stringResource(R.string.filter_date_any),
+                label = dateLabel(filter) ?: stringResource(R.string.filter_date),
                 active = filter.from != null || filter.toExclusive != null,
                 onClick = onOpenDate,
                 onClear = { onFilterChange(filter.copy(from = null, toExclusive = null)) },
             )
-        }
-        if (state.accounts.size > 1) {
-            item(key = "accounts") {
-                AccountSelector(
-                    accounts = state.accounts,
-                    selectedAccountIds = filter.accountIds,
-                    onToggleAccount = { id ->
-                        val ids = filter.accountIds
-                        onFilterChange(filter.copy(accountIds = if (id in ids) ids - id else ids + id))
-                    },
-                    onClearSelection = { onFilterChange(filter.copy(accountIds = emptySet())) },
-                )
-            }
         }
         item(key = "categories") {
             val names = buildList {
@@ -278,8 +223,10 @@ internal fun FilterBar(
             FilterPill(
                 label = amountLabel(filter) ?: stringResource(R.string.filter_amount_short),
                 active = filter.amount != null,
-                onClick = { onOpenSection(FilterSection.AMOUNT) },
+                onClick = { if (amountEnabled) onOpenSection(FilterSection.AMOUNT) else amountHint = true },
                 onClear = { onFilterChange(filter.copy(amount = null)) },
+                enabled = amountEnabled,
+                disabledReason = stringResource(R.string.filter_amount_disabled_hint),
             )
         }
         if (filter.activeCount() >= 2) {
@@ -287,6 +234,27 @@ internal fun FilterBar(
                 FilterPill(label = stringResource(R.string.filter_clear_all), active = false, onClick = onClearAll)
             }
         }
+    }
+    AnimatedVisibility(
+        visible = amountHint && !amountEnabled,
+        enter = if (reduceMotion) EnterTransition.None else expandVertically(FinoraMotion.fade()),
+        exit = if (reduceMotion) ExitTransition.None else shrinkVertically(FinoraMotion.fade()),
+    ) {
+        Text(
+            stringResource(R.string.filter_amount_disabled_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = FinoraSpacing.screen, vertical = 4.dp),
+        )
+    }
+    }
+    if (showAccounts) {
+        AccountsSheet(
+            accounts = state.accounts,
+            excluded = AccountSelection.fromFilterIds(filter.accountIds, accountUniverse),
+            onChange = { onFilterChange(filter.copy(accountIds = AccountSelection.toFilterIds(it, accountUniverse))) },
+            onDismiss = { showAccounts = false },
+        )
     }
 }
 
@@ -366,6 +334,23 @@ private enum class DatePreset(val labelRes: Int) {
     }
 }
 
+/** Sheet start value from a filter's local days; null ends become full ranges, clamped to today. */
+internal fun customRangeInitial(from: LocalDate?, toInclusive: LocalDate?, today: LocalDate): DateRangeResult = when {
+    from != null && toInclusive != null -> {
+        val end = minOf(toInclusive, today)
+        DateRangeResult.Days(minOf(from, end), end)
+    }
+    from != null -> DateRangeResult.Days(minOf(from, today), today)
+    toInclusive != null -> minOf(toInclusive, today).let { DateRangeResult.Days(it, it) }
+    else -> YearMonth.from(today).let { DateRangeResult.Months(it, it) }
+}
+
+/** Filter instants [from, toExclusive) for a sheet result. Months end on the last day of `to`. */
+internal fun filterRange(result: DateRangeResult): Pair<Long, Long> = when (result) {
+    is DateRangeResult.Months -> startOfDayMillis(result.from.atDay(1)) to endExclusiveMillis(result.to.atEndOfMonth())
+    is DateRangeResult.Days -> startOfDayMillis(result.start) to endExclusiveMillis(result.end)
+}
+
 /** A radio list of quick ranges plus "Custom range…" (design system §5.2, §6: sheets for choosing). */
 @Composable
 internal fun DateFilterSheet(
@@ -381,21 +366,21 @@ internal fun DateFilterSheet(
 
     if (!showPicker) {
         FinoraSheet(onDismiss) {
-            SheetTitle(stringResource(R.string.filter_date))
+            SheetHeader(stringResource(R.string.filter_date))
             GroupedCard(Modifier.fillMaxWidth()) {
                 DateOption(stringResource(R.string.filter_date_any), selected = isAny) {
                     onApply(null, null)
                     onDismiss()
                 }
                 DatePreset.entries.forEach { preset ->
-                    RowDivider()
+                    FinoraDivider(start = 14.dp, end = 14.dp)
                     DateOption(stringResource(preset.labelRes), selected = preset == selectedPreset) {
                         val (from, to) = preset.range(today)
                         onApply(from, to)
                         onDismiss()
                     }
                 }
-                RowDivider()
+                FinoraDivider(start = 14.dp, end = 14.dp)
                 val customSelected = !isAny && selectedPreset == null
                 DateOption(
                     stringResource(R.string.period_custom_range),
@@ -408,27 +393,31 @@ internal fun DateFilterSheet(
     } else {
         // Local day <-> filter instants: `from` is the start of the first day, `toExclusive` the start of the day
         // after the last one, so the inclusive end day is dateOf(toExclusive - 1).
-        DateRangePickerDialog(
-            initialStart = filter.from?.let { dateOf(it) },
-            initialEnd = filter.toExclusive?.let { dateOf(it - 1) },
-            // Cancelling goes back to the list of quick ranges.
-            onDismiss = { showPicker = false },
-            onConfirm = { start, end ->
-                onApply(startOfDayMillis(start), endExclusiveMillis(end))
+        RangeWheelsSheet(
+            initial = customRangeInitial(filter.from?.let { dateOf(it) }, filter.toExclusive?.let { dateOf(it - 1) }, today),
+            today = today,
+            earliest = null,
+            quickOptions = emptyList(),
+            onConfirm = { result ->
+                val (from, to) = filterRange(result)
+                onApply(from, to)
                 onDismiss()
             },
+            // Cancelling goes back to the list of quick ranges.
+            onDismiss = { showPicker = false },
+            showExactDates = true,
         )
     }
 }
 
 @Composable
 private fun DateOption(label: String, selected: Boolean, supporting: String? = null, onClick: () -> Unit) {
-    ListRow(
-        icon = { RadioButton(selected = selected, onClick = null) },
+    SelectableRow(
         title = label,
-        subtitle = supporting,
-        trailing = {},
+        selected = selected,
         onClick = onClick,
-        modifier = Modifier.semantics { role = Role.RadioButton; this.selected = selected },
+        control = RowControl.Radio,
+        controlAtStart = true,
+        subtitle = supporting,
     )
 }

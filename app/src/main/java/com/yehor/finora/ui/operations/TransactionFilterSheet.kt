@@ -9,17 +9,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,11 +25,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.clickable
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.PrimaryButton
+import com.yehor.finora.designsystem.component.button.TextAction
+import com.yehor.finora.designsystem.component.display.EmptyCard
 import com.yehor.finora.designsystem.component.input.FilterPill
+import com.yehor.finora.designsystem.component.list.GroupedCard
+import com.yehor.finora.designsystem.component.list.ListRow
+import com.yehor.finora.designsystem.component.list.RoundIcon
+import com.yehor.finora.designsystem.component.list.RowControl
+import com.yehor.finora.designsystem.component.list.SelectableRow
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
+import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.category.Category
 import com.yehor.finora.domain.category.CategoryNode
@@ -46,7 +51,8 @@ import com.yehor.finora.domain.operation.AmountRange
 import com.yehor.finora.domain.operation.FilterScope
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.tag.Tag
-import com.yehor.finora.ui.common.DateField
+import com.yehor.finora.ui.common.AccountChecklist
+import com.yehor.finora.ui.common.AccountSelection
 import com.yehor.finora.ui.common.TagFilterPicker
 import java.time.Instant
 import java.time.LocalDate
@@ -109,7 +115,7 @@ fun TransactionFilterSheet(
 ) {
     var current by remember { mutableStateOf(filter) }
     val scopeCurrency = FilterScope.scopeCurrency(current, accounts)
-    val today = remember { LocalDate.now() }
+    var showDateSheet by rememberSaveable { mutableStateOf(false) }
 
     FinoraSheet(onDismiss) {
         Column(
@@ -128,7 +134,10 @@ fun TransactionFilterSheet(
             )
 
             if (FilterSection.TYPE in sections) {
-                Text(stringResource(R.string.filter_type), style = MaterialTheme.typography.labelLarge)
+                if (single == null) Text(
+                    stringResource(R.string.filter_type),
+                    style = MaterialTheme.typography.labelLarge
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(OperationType.EXPENSE, OperationType.INCOME, OperationType.TRANSFER).forEach { type ->
                         val selected = type in current.types
@@ -151,19 +160,13 @@ fun TransactionFilterSheet(
 
             if (FilterSection.ACCOUNT in sections) {
                 Text(stringResource(R.string.filter_accounts), style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { account ->
-                        val selected = account.id in current.accountIds
-                        FilterPill(
-                            label = account.name,
-                            active = selected,
-                            onClick = {
-                                current = current.copy(
-                                    accountIds = if (selected) current.accountIds - account.id else current.accountIds + account.id,
-                                )
-                            },
-                        )
-                    }
+                val accountUniverse = accounts.map { it.id }
+                GroupedCard(Modifier.fillMaxWidth()) {
+                    AccountChecklist(
+                        accounts = accounts,
+                        excluded = AccountSelection.fromFilterIds(current.accountIds, accountUniverse),
+                        onChange = { current = current.copy(accountIds = AccountSelection.toFilterIds(it, accountUniverse)) },
+                    )
                 }
             }
 
@@ -223,41 +226,39 @@ fun TransactionFilterSheet(
 
             if (FilterSection.TAG in sections) {
                 if (single == null) Text(stringResource(R.string.filter_tags), style = MaterialTheme.typography.labelLarge)
-                TagFilterPicker(
-                    allTags = tags,
-                    selectedTagIds = current.tagIds,
-                    tagMode = current.tagMode,
-                    onToggleTag = { id ->
-                        current = current.copy(
-                            tagIds = if (id in current.tagIds) current.tagIds - id else current.tagIds + id,
-                        )
-                    },
-                    onModeChange = { current = current.copy(tagMode = it) },
-                )
+                if (tags.isEmpty()) {
+                    EmptyCard(stringResource(R.string.tags_empty_title), icon = AppIcons.Tag)
+                } else {
+                    TagFilterPicker(
+                        allTags = tags,
+                        selectedTagIds = current.tagIds,
+                        tagMode = current.tagMode,
+                        onToggleTag = { id ->
+                            current = current.copy(
+                                tagIds = if (id in current.tagIds) current.tagIds - id else current.tagIds + id,
+                            )
+                        },
+                        onModeChange = { current = current.copy(tagMode = it) },
+                    )
+                }
             }
 
             if (FilterSection.DATE in sections) {
                 Text(stringResource(R.string.filter_date), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    DateField(
-                        date = current.from?.let { dateOf(it) },
-                        onDateChange = { current = current.copy(from = startOfDayMillis(it)) },
-                        maxDate = today,
-                        label = stringResource(R.string.filter_date_from),
-                        modifier = Modifier.weight(1f),
-                    )
-                    DateField(
-                        date = current.toExclusive?.let { dateOf(it - 1) },
-                        onDateChange = { current = current.copy(toExclusive = endExclusiveMillis(it)) },
-                        maxDate = today,
-                        label = stringResource(R.string.filter_date_to),
-                        modifier = Modifier.weight(1f),
+                GroupedCard(Modifier.fillMaxWidth()) {
+                    ListRow(
+                        icon = { RoundIcon(AppIcons.Calendar, MaterialTheme.colorScheme.primary, size = 36.dp) },
+                        title = stringResource(R.string.filter_period),
+                        subtitle = dateLabel(current) ?: stringResource(R.string.filter_date_any),
+                        trailing = { Icon(AppIcons.Next, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = { showDateSheet = true },
                     )
                 }
                 if (current.from != null || current.toExclusive != null) {
-                    TextButton(onClick = { current = current.copy(from = null, toExclusive = null) }) {
-                        Text(stringResource(R.string.filter_clear_date))
-                    }
+                    TextAction(
+                        stringResource(R.string.filter_clear_date),
+                        onClick = { current = current.copy(from = null, toExclusive = null) },
+                    )
                 }
             }
 
@@ -280,13 +281,13 @@ fun TransactionFilterSheet(
 
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { current = current.resetSections(sections) }) {
-                Text(stringResource(R.string.filter_reset))
-            }
+            TextAction(stringResource(R.string.filter_reset), onClick = { current = current.resetSections(sections) })
             PrimaryButton(
                 text = stringResource(R.string.filter_apply),
                 onClick = {
@@ -295,8 +296,18 @@ fun TransactionFilterSheet(
                     onDismiss()
                 },
                 modifier = Modifier.weight(1f),
+                // An amount-only sheet has nothing to apply without a single currency in scope.
+                enabled = !(sections == setOf(FilterSection.AMOUNT) && scopeCurrency == null),
             )
         }
+    }
+
+    if (showDateSheet) {
+        DateFilterSheet(
+            filter = current,
+            onApply = { from, toExclusive -> current = current.copy(from = from, toExclusive = toExclusive) },
+            onDismiss = { showDateSheet = false },
+        )
     }
 }
 
@@ -359,14 +370,13 @@ private fun CategoryFilter(
     var expanded by remember { mutableStateOf(initiallyExpanded || totalCount > 0) }
     val tree = remember(categories) { CategoryTree(categories) }
 
-    TextButton(onClick = { expanded = !expanded }) {
-        Text(
-            if (totalCount > 0) stringResource(R.string.filter_categories_count, totalCount)
-            else stringResource(R.string.filter_categories),
-        )
-    }
+    TextAction(
+        if (totalCount > 0) stringResource(R.string.filter_categories_count, totalCount)
+        else stringResource(R.string.filter_categories),
+        onClick = { expanded = !expanded },
+    )
     if (expanded) {
-        Column {
+        GroupedCard(Modifier.fillMaxWidth()) {
             listOf(CategoryType.EXPENSE, CategoryType.INCOME).forEach { type ->
                 tree.rootsOf(type).forEach { node ->
                     CategoryCheckRow(
@@ -379,10 +389,10 @@ private fun CategoryFilter(
                     )
                 }
             }
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.picker_uncategorized)) },
-                trailingContent = { Checkbox(checked = includeUncategorized, onCheckedChange = null) },
-                modifier = Modifier.clickable { onToggleUncategorized() },
+            SelectableRow(
+                title = stringResource(R.string.picker_uncategorized),
+                selected = includeUncategorized,
+                onClick = onToggleUncategorized,
             )
         }
     }
@@ -413,21 +423,13 @@ private fun CategoryCheckRow(
         else stringResource(R.string.filter_category_stage_recursive)
     } else null
 
-    ListItem(
-        headlineContent = { Text(node.category.name) },
-        supportingContent = supportingText?.let { text ->
-            { Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-        },
-        trailingContent = {
-            if (hasChildren) {
-                TriStateCheckbox(state = checkboxState, onClick = null)
-            } else {
-                Checkbox(checked = isSelected, onCheckedChange = null)
-            }
-        },
-        modifier = Modifier
-            .padding(start = (level * 16).dp)
-            .clickable { onCycleCategory(id, hasChildren) },
+    SelectableRow(
+        title = node.category.name,
+        selected = isSelected,
+        onClick = { onCycleCategory(id, hasChildren) },
+        modifier = Modifier.padding(start = (level * 16).dp),
+        control = if (hasChildren) RowControl.TriState(checkboxState) else RowControl.Check,
+        subtitle = supportingText,
     )
     node.children.forEach {
         CategoryCheckRow(

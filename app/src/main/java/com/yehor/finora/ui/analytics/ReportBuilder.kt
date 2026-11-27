@@ -37,6 +37,12 @@ data class CategoryReport(
     val lines: List<CategoryLine>,
     /** The current rows (without previous-only rows) for the donut. */
     val split: TopSplit,
+    /** Subcategories of the opened category with no operations in the period, by name. */
+    val emptyChildren: List<DrillRow>,
+    /** Drilled, with rows, and every row is the category's own direct amount. */
+    val allDirect: Boolean,
+    /** The opened category's level total against the period total; null at the top level. */
+    val drillShare: Share?,
 )
 
 /** A row of the by-account, by-tag or by-category-of-a-tag breakdown. [id] is null for "No tag". */
@@ -71,13 +77,13 @@ object ReportBuilder {
     /** A figure whose sum did not fit in a Long: shown as "Unavailable" (R13). */
     val OVERFLOW = Cell(estimate = null, operationCount = 0, excluded = emptySet(), overflowed = true, oldestFetchedAt = null)
 
-    private class Level(val total: Cell, val rows: List<DrillRow>)
+    private class Level(val total: Cell, val rows: List<DrillRow>, val rolled: Map<Long?, Cell>)
 
     private fun level(tree: CategoryTree, converter: ScopeConverter, measure: Measure, rows: Rows, path: List<Long>): Level {
-        if (rows is Rows.Overflow) return Level(OVERFLOW, emptyList())
+        if (rows is Rows.Overflow) return Level(OVERFLOW, emptyList(), emptyMap())
         val direct = Reports.cells(rows.list(), converter)
         val rolled = CategoryEstimateRollup.rollUp(tree, direct)
-        return Level(Reports.total(direct), CategoryDrill.rows(tree, direct, rolled, path, measure.categoryType))
+        return Level(Reports.total(direct), CategoryDrill.rows(tree, direct, rolled, path, measure.categoryType), rolled)
     }
 
     /** [previous] is null when Compare is off. */
@@ -112,6 +118,7 @@ object ReportBuilder {
         }
         val total = cur.total.orZero(currency)
         val previousTotal = prev?.total?.orZero(currency)
+        val shown = lines.map { it.row.categoryId }.toSet()
         return CategoryReport(
             total = total,
             previousTotal = previousTotal,
@@ -120,6 +127,9 @@ object ReportBuilder {
             breadcrumb = valid.mapNotNull { tree.category(it) },
             lines = lines,
             split = Reports.topSplit(cur.rows),
+            emptyChildren = CategoryDrill.emptyChildren(tree, cur.rolled, valid).filter { it.categoryId !in shown },
+            allDirect = valid.isNotEmpty() && lines.isNotEmpty() && lines.all { it.row.isDirect },
+            drillShare = if (valid.isNotEmpty()) shareOf(levelTotal, total) else null,
         )
     }
 
@@ -142,13 +152,21 @@ object ReportBuilder {
     ): FlowReport {
         val converter = ScopeConverter(scope, env.table, env.now)
         val category = category(env, scope, measure, categoryRows, previousRows, path)
-        // Account and tag rows are shown against the period total, not against a drill-down level.
-        val periodTotal = if (categoryRows is Rows.Ok) Reports.total(Reports.cells(categoryRows.rows, converter)) else OVERFLOW
+        // Account and tag rows count the opened category only, so their base is its level total;
+        // at the top level it is the period total.
+        val shareBase = if (category.breadcrumb.isNotEmpty()) {
+            category.levelTotal
+        } else if (categoryRows is Rows.Ok) {
+            Reports.total(Reports.cells(categoryRows.rows, converter))
+        } else {
+            OVERFLOW
+        }
         return FlowReport(
             measure = measure,
             category = category,
-            byAccount = breakdown(accountRows, converter, periodTotal),
-            byTag = breakdown(tagRows, converter, periodTotal),
+            byAccount = breakdown(accountRows, converter, shareBase),
+            // "No tag" is not a tag: dropped before colours are dealt; shares stay against the share base.
+            byTag = breakdown(tagRows, converter, shareBase).filter { it.id != null },
         )
     }
 

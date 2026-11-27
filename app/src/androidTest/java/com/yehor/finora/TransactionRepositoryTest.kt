@@ -1,7 +1,9 @@
 package com.yehor.finora
 
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yehor.finora.data.dataio.CsvExporter
 import com.yehor.finora.data.db.AccountEntity
 import com.yehor.finora.data.db.CategoryEntity
 import com.yehor.finora.data.db.FinoraDatabase
@@ -13,26 +15,33 @@ import com.yehor.finora.data.repo.OperationRepository
 import com.yehor.finora.data.repo.TransactionRepository
 import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.model.CategoryType
+import com.yehor.finora.domain.model.OperationType
+import com.yehor.finora.domain.operation.ExportSummary
+import com.yehor.finora.domain.operation.TransferDraft
 import com.yehor.finora.domain.operation.TransactionDraft
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionKind
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 class TransactionRepositoryTest {
 
     private lateinit var db: FinoraDatabase
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var transRepo: TransactionRepository
+    private lateinit var categoryRepo: CategoryRepository
 
     @Before
     fun setUp() {
@@ -41,7 +50,13 @@ class TransactionRepositoryTest {
             .addCallback(FinoraDatabaseCallback)
             .build()
         val opRepo = OperationRepository(db)
-        transRepo = TransactionRepository(db, opRepo, AccountRepository(db, opRepo, appScope), CategoryRepository(db, appScope))
+        categoryRepo = CategoryRepository(db, appScope, testDefaultCategoryNames())
+        transRepo = TransactionRepository(
+            db,
+            opRepo,
+            AccountRepository(db, opRepo, appScope),
+            categoryRepo,
+        )
     }
 
     @After
@@ -89,5 +104,108 @@ class TransactionRepositoryTest {
         assertEquals(1, s.operationCount)
 
         assertTrue(InvariantChecker.check(db.openHelper.writableDatabase).isEmpty())
+    }
+
+    private suspend fun insertAccount(name: String, currency: String): Long = db.accountDao().insert(
+        AccountEntity(name = name, currencyCode = currency, type = "BANK", icon = null, color = null, description = null, status = AccountStatus.ACTIVE, createdAt = 0L)
+    )
+
+    private fun at(date: String): Long =
+        LocalDate.parse(date).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    @Test
+    fun exportSummaryCountsSpanAndCurrencies() = runBlocking {
+        val accId = insertAccount("Mono", "UAH")
+        val catId = db.categoryDao().insert(
+            CategoryEntity(name = "Food", icon = null, color = null, type = CategoryType.EXPENSE, parentId = null, createdAt = 0L)
+        )
+        val first = at("2026-01-03")
+        val last = at("2026-11-26")
+        for (time in listOf(first, last)) {
+            transRepo.create(
+                TransactionDraft(
+                    kind = TransactionKind.EXPENSE,
+                    accountId = accId,
+                    amountMinor = 500L,
+                    categoryId = catId,
+                    occurredAt = time,
+                    description = null,
+                    tagIds = emptySet(),
+                    newTagNames = emptyList(),
+                )
+            )
+        }
+
+        val summary = transRepo.exportSummary(TransactionFilter())
+
+        assertEquals(ExportSummary(2, first, last, listOf("UAH")), summary)
+    }
+
+    @Test
+    fun exportSummaryTransferListsBothCurrencies() = runBlocking {
+        val uah = insertAccount("Mono", "UAH")
+        val usd = insertAccount("Wise", "USD")
+        OperationRepository(db).insertTransfer(
+            TransferDraft(
+                sourceAccountId = uah,
+                destAccountId = usd,
+                sentAmountMinor = 41000L,
+                receivedAmountMinor = 1000L,
+                categoryId = null,
+                occurredAt = at("2026-11-20"),
+                description = null,
+            )
+        )
+
+        val summary = transRepo.exportSummary(TransactionFilter(types = setOf(OperationType.TRANSFER)))
+
+        assertEquals(1, summary.count)
+        assertEquals(listOf("UAH", "USD"), summary.currencies)
+    }
+
+    @Test
+    fun exportSummaryNoAccount() = runBlocking {
+        val accId = insertAccount("Mono", "UAH")
+        val catId = db.categoryDao().insert(
+            CategoryEntity(name = "Food", icon = null, color = null, type = CategoryType.EXPENSE, parentId = null, createdAt = 0L)
+        )
+        transRepo.create(
+            TransactionDraft(TransactionKind.EXPENSE, accId, 500L, catId, at("2026-11-20"), null, emptySet(), emptyList())
+        )
+
+        val summary = transRepo.exportSummary(TransactionFilter(accountIds = TransactionFilter.NO_ACCOUNT))
+
+        assertEquals(ExportSummary.EMPTY, summary)
+    }
+
+    @Test
+    fun csvExportDirectOnlyParentMatchesSummary() = runBlocking {
+        val accId = insertAccount("Mono", "UAH")
+        val parentId = db.categoryDao().insert(
+            CategoryEntity(name = "Food", icon = null, color = null, type = CategoryType.EXPENSE, parentId = null, createdAt = 0L)
+        )
+        val childId = db.categoryDao().insert(
+            CategoryEntity(name = "Cafe", icon = null, color = null, type = CategoryType.EXPENSE, parentId = parentId, createdAt = 0L)
+        )
+        transRepo.create(
+            TransactionDraft(TransactionKind.EXPENSE, accId, 500L, parentId, at("2026-11-20"), "parent", emptySet(), emptyList())
+        )
+        transRepo.create(
+            TransactionDraft(TransactionKind.EXPENSE, accId, 700L, childId, at("2026-11-21"), "child", emptySet(), emptyList())
+        )
+        val filter = TransactionFilter(categoryIds = setOf(parentId), exactCategoryIds = setOf(parentId))
+
+        val summary = transRepo.exportSummary(filter)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, "direct-only-export.csv").apply { delete() }
+        val result = CsvExporter(context, db, categoryRepo)
+            .export(filter, Uri.fromFile(file), file.name, ZoneOffset.UTC)
+        val rows = file.readLines(Charsets.UTF_8).drop(1).filter { it.isNotBlank() }
+        file.delete()
+
+        assertEquals(1, summary.count)
+        assertEquals(summary.count, result.count)
+        assertEquals(1, rows.size)
+        assertTrue(rows.single().contains("parent"))
     }
 }

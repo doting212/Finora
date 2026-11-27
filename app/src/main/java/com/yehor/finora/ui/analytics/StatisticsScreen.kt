@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,11 +22,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.domain.money.Money
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.ui.operations.FilterSection
 import com.yehor.finora.ui.operations.TransactionFilterSheet
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 /** Where Statistics can send the user. */
 data class StatisticsActions(
@@ -50,8 +52,6 @@ fun StatisticsScreen(
 
 private val TagSheetSections = setOf(FilterSection.TYPE, FilterSection.ACCOUNT, FilterSection.CATEGORY, FilterSection.DATE)
 
-private val ScreenMargin = 18.dp
-
 @Composable
 private fun StatisticsBody(
     state: StatisticsUiState,
@@ -67,13 +67,17 @@ private fun StatisticsBody(
     var filterSheet by rememberSaveable { mutableStateOf(false) }
     var optionsSheet by rememberSaveable { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Box(Modifier
+        .fillMaxSize()
+        .background(MaterialTheme.colorScheme.background)
+        .statusBarsPadding()) {
         if ((state.loading || env == null) || scope == null) return@Box
+        // Accounts already lists accounts, so it has no account filter; the top bar keeps the button's room.
         val hasOptions = controls.tab != StatsTab.ACCOUNTS
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(start = ScreenMargin, end = ScreenMargin, top = 4.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 4.dp, bottom = shellBottomPadding + 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "top") { StatsTopBar(onOptions = if (hasOptions) ({ optionsSheet = true }) else null, onBack = onBack) }
@@ -110,9 +114,8 @@ private fun StatisticsBody(
     if (optionsSheet && env != null && controls.tab != StatsTab.ACCOUNTS) {
         StatsOptionsSheet(
             accounts = env.allAccounts,
-            selectedAccountIds = controls.selectedAccountIds,
-            onToggleAccount = vm::toggleAccount,
-            onClearAccounts = vm::clearAccounts,
+            excludedAccountIds = controls.excludedAccountIds,
+            onAccountsChange = vm::setExcludedAccounts,
             compare = controls.compare,
             previousLabel = state.previousPeriod?.let { rangeLabel(it) },
             onCompare = vm::setCompare,
@@ -192,12 +195,13 @@ private fun LazyListScope.flowItems(
         )
     }
     val type = setOf(report.measure.operationType())
+    val inCategory = report.category.breadcrumb.isNotEmpty()
     if (report.byAccount.isNotEmpty()) {
         item(key = "by_account") {
             BreakdownCard(
-                title = stringResource(R.string.stats_by_account),
+                title = stringResource(if (inCategory) R.string.stats_accounts_in_category else R.string.stats_by_account),
                 items = accountBreakdown(report.byAccount, env.allAccounts) { id ->
-                    actions.onOpenTransactions(tab.base.copy(types = type, accountIds = setOf(id)))
+                    actions.onOpenTransactions(tab.breakdownBase.copy(types = type, accountIds = setOf(id)))
                 },
             )
         }
@@ -205,10 +209,10 @@ private fun LazyListScope.flowItems(
     if (report.byTag.isNotEmpty()) {
         item(key = "by_tag") {
             BreakdownCard(
-                title = stringResource(R.string.stats_by_tag),
+                title = stringResource(if (inCategory) R.string.stats_tags_in_category else R.string.stats_by_tag),
                 note = stringResource(R.string.stats_by_tag_note),
                 items = tagBreakdown(report.byTag, env.tags) { id ->
-                    actions.onOpenTransactions(tab.base.copy(types = type, tagIds = setOf(id)))
+                    actions.onOpenTransactions(tab.breakdownBase.copy(types = type, tagIds = setOf(id)))
                 },
             )
         }

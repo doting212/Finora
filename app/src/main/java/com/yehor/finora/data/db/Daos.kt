@@ -16,6 +16,13 @@ import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.model.OperationType
 import kotlinx.coroutines.flow.Flow
 
+/** Raw row of [OperationDao.exportSpan]; `firstAt` and `lastAt` are null when nothing matches. */
+data class ExportSpanRow(
+    val count: Int,
+    val firstAt: Long?,
+    val lastAt: Long?,
+)
+
 data class AccountWithBalanceRow(
     @Embedded val account: AccountEntity,
     @ColumnInfo(name = "balance_minor") val balanceMinor: Long
@@ -105,8 +112,8 @@ interface CategoryDao {
     @Query("SELECT * FROM category ORDER BY id")
     suspend fun getAll(): List<CategoryEntity>
 
-    @Query("UPDATE category SET name = :name, icon = :icon, color = :color WHERE id = :id")
-    suspend fun updateDetails(id: Long, name: String, icon: String?, color: Long?)
+    @Query("UPDATE category SET name = :name, seed_key = :seedKey, icon = :icon, color = :color WHERE id = :id")
+    suspend fun updateDetails(id: Long, name: String, seedKey: String?, icon: String?, color: Long?)
 
     @Query("UPDATE category SET parent_id = :parentId WHERE id = :id")
     suspend fun setParent(id: Long, parentId: Long?)
@@ -222,6 +229,12 @@ interface OperationDao {
 
     @RawQuery
     suspend fun count(query: SupportSQLiteQuery): Int
+
+    @RawQuery
+    suspend fun exportSpan(query: SupportSQLiteQuery): ExportSpanRow
+
+    @RawQuery
+    suspend fun exportCurrencies(query: SupportSQLiteQuery): List<String>
 
     @RawQuery
     suspend fun overview(query: SupportSQLiteQuery): List<OverviewRow>

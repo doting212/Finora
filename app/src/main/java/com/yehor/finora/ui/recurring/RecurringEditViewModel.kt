@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.yehor.finora.data.repo.AccountRepository
 import com.yehor.finora.data.repo.CategoryRepository
 import com.yehor.finora.data.repo.RecurringRepository
+import com.yehor.finora.data.repo.ScheduleBlockedException
+import com.yehor.finora.data.repo.SettingsRepository
 import com.yehor.finora.data.repo.TagRepository
 import com.yehor.finora.data.repo.TransactionRepository
 import com.yehor.finora.domain.account.Account
@@ -12,7 +14,7 @@ import com.yehor.finora.domain.account.PickableAccount
 import com.yehor.finora.domain.category.Category
 import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.money.Currency
-import com.yehor.finora.domain.money.CurrencyRegistry
+import com.yehor.finora.domain.money.MoneyOverflowException
 import com.yehor.finora.domain.operation.TransactionKind
 import com.yehor.finora.domain.recurring.RecurrenceCalculator
 import com.yehor.finora.domain.recurring.RecurrenceUnit
@@ -25,6 +27,8 @@ import com.yehor.finora.domain.tag.TagNameRules
 import com.yehor.finora.ui.navigation.KeyedFactory
 import com.yehor.finora.ui.navigation.RecurringEdit
 import com.yehor.finora.ui.navigation.RecurringForm
+import com.yehor.finora.ui.operations.defaultNewAccountId
+import com.yehor.finora.ui.operations.formCurrency
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -55,6 +60,12 @@ data class RecurringEditUiState(
     val showOpeningOrderDialog: Boolean = false,
     val showArchivedError: Boolean = false,
     val saved: Boolean = false,
+    /** The display currency, used while no account is selected. */
+    val displayCurrency: Currency? = null,
+    /** Occurrences the schedule generated; non-null while the delete confirmation shows. */
+    val deleteCount: Int? = null,
+    /** The form differs from its state after loading in a field a save writes. */
+    val hasUnsavedChanges: Boolean = false,
 ) {
     val isEdit: Boolean get() = form.isEdit
 
@@ -62,7 +73,7 @@ data class RecurringEditUiState(
         get() = accounts.find { it.account.id == form.accountId }?.account
 
     val currency: Currency
-        get() = selectedAccount?.currency ?: accounts.firstOrNull()?.account?.currency ?: CurrencyRegistry.all.first()
+        get() = formCurrency(selectedAccount?.currency, displayCurrency)
 
     val canSave: Boolean
         get() = !loading && form.accountId != null && errors.isEmpty() && handledConflict == null
@@ -76,6 +87,7 @@ class RecurringEditViewModel @AssistedInject constructor(
     private val accountRepository: AccountRepository,
     categoryRepository: CategoryRepository,
     tagRepository: TagRepository,
+    settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     @AssistedFactory interface Factory : KeyedFactory<RecurringForm, RecurringEditViewModel>
@@ -86,6 +98,8 @@ class RecurringEditViewModel @AssistedInject constructor(
     private val loading = MutableStateFlow(true)
     private val recentCategoryIds = MutableStateFlow<List<Long>>(emptyList())
     private val flags = MutableStateFlow(Flags())
+    private val deleteCount = MutableStateFlow<Int?>(null)
+    private val baseline = MutableStateFlow<RecurringFields?>(null)
 
     private data class Flags(
         val overflow: Boolean = false,
@@ -114,18 +128,21 @@ class RecurringEditViewModel @AssistedInject constructor(
     }
 
     val state: StateFlow<RecurringEditUiState> = combine(
-        combine(form, loading, recentCategoryIds, flags) { f, l, r, fl -> Quad(f, l, r, fl) },
+        combine(combine(form, baseline, ::Pair), loading, recentCategoryIds, flags, deleteCount) { (f, base), l, r, fl, dc ->
+            FormInputs(f, base, l, r, fl, dc)
+        },
         accountRepository.observeAll(),
         categoryRepository.observeAll(),
         tagRepository.observeAllWithUsage(),
-    ) { (current, isLoading, recents, fl), accountsWithBalance, categories, tagsWithUsage ->
+        settingsRepository.displayCurrency,
+    ) { (current, base, isLoading, recents, fl, deleting), accountsWithBalance, categories, tagsWithUsage, display ->
         val originalId = current.original?.accountId
         val pickable = accountsWithBalance.map { it.account }
             .filter { it.status == AccountStatus.ACTIVE || it.id == originalId }
             .map { PickableAccount(it, isArchivedOriginal = it.status == AccountStatus.ARCHIVED && it.id == originalId) }
         val selected = pickable.find { it.account.id == current.accountId }?.account
         val effective = current.copy(accountArchived = selected?.status == AccountStatus.ARCHIVED)
-        val currency = selected?.currency ?: pickable.firstOrNull()?.account?.currency ?: CurrencyRegistry.all.first()
+        val currency = formCurrency(selected?.currency, display.currency)
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         RecurringEditUiState(
@@ -135,6 +152,7 @@ class RecurringEditViewModel @AssistedInject constructor(
             categories = categories,
             recentCategoryIds = recents,
             allTags = tagsWithUsage.map { it.tag },
+            displayCurrency = display.currency,
             errors = RecurringFormLogic.errors(effective, currency, now, zone),
             handledConflict = RecurringFormLogic.handledConflict(effective),
             preview = RecurringFormLogic.preview(effective, RecurringFormLogic.today(now, zone)),
@@ -143,10 +161,19 @@ class RecurringEditViewModel @AssistedInject constructor(
             showOpeningOrderDialog = fl.openingOrder,
             showArchivedError = fl.archivedError,
             saved = fl.saved,
+            deleteCount = deleting,
+            hasUnsavedChanges = RecurringFormLogic.hasUnsavedChanges(effective, base),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RecurringEditUiState())
 
-    private data class Quad(val form: RecurringFormState, val loading: Boolean, val recents: List<Long>, val flags: Flags)
+    private data class FormInputs(
+        val form: RecurringFormState,
+        val baseline: RecurringFields?,
+        val loading: Boolean,
+        val recents: List<Long>,
+        val flags: Flags,
+        val deleteCount: Int?,
+    )
 
     init {
         viewModelScope.launch { loadInitialData() }
@@ -183,8 +210,13 @@ class RecurringEditViewModel @AssistedInject constructor(
                     ),
                 )
             }
+        } else {
+            form.value = form.value.copy(
+                accountId = defaultNewAccountId(transactionRepository.defaultAccountId(), accountRepository.getAccounts()),
+            )
         }
         loadRecentCategories(form.value.kind)
+        baseline.value = form.value.savedFields()
         loading.value = false
     }
 
@@ -293,5 +325,30 @@ class RecurringEditViewModel @AssistedInject constructor(
 
     fun onDismissArchivedError() {
         flags.value = Flags()
+    }
+
+    fun onDeleteRequest() {
+        val id = scheduleId ?: return
+        viewModelScope.launch { deleteCount.value = repository.generatedCount(id) }
+    }
+
+    /** A failed delete keeps the form open and shows the same error dialog the save path uses. */
+    fun onConfirmDelete() {
+        val id = scheduleId ?: return
+        deleteCount.value = null
+        viewModelScope.launch {
+            try {
+                repository.delete(id)
+                flags.update { it.copy(saved = true) }
+            } catch (_: ScheduleBlockedException) {
+                flags.update { it.copy(archivedError = true) }
+            } catch (_: MoneyOverflowException) {
+                flags.update { it.copy(overflow = true) }
+            }
+        }
+    }
+
+    fun onDismissDelete() {
+        deleteCount.value = null
     }
 }

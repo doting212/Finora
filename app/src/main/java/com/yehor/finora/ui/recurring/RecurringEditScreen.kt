@@ -1,5 +1,6 @@
 package com.yehor.finora.ui.recurring
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,18 +10,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,14 +37,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
-import com.yehor.finora.designsystem.component.button.PrimaryButton
+import com.yehor.finora.designsystem.component.dialog.FinoraAlert
 import com.yehor.finora.designsystem.component.input.FilterPill
+import com.yehor.finora.designsystem.component.input.SmallPill
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
-import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.domain.category.CategoryTree
 import com.yehor.finora.domain.model.AccountStatus
@@ -56,21 +56,23 @@ import com.yehor.finora.domain.recurring.ScheduleDraftError
 import com.yehor.finora.domain.recurring.ScheduleDraftValidator
 import com.yehor.finora.ui.common.AccountPickerContent
 import com.yehor.finora.ui.common.CategoryTreePickerContent
+import com.yehor.finora.ui.common.DiscardChangesAlert
 import com.yehor.finora.ui.common.FieldNote
 import com.yehor.finora.ui.common.FormCtaBar
 import com.yehor.finora.ui.common.FormScreen
 import com.yehor.finora.ui.common.FormTextRow
 import com.yehor.finora.ui.common.PickerMode
 import com.yehor.finora.ui.common.errorOutline
+import com.yehor.finora.ui.common.rememberCloseGuard
 import com.yehor.finora.ui.operations.AmountKeypad
 import com.yehor.finora.ui.operations.CategoryShelfRow
+import com.yehor.finora.ui.operations.EditorHeaderRow
+import com.yehor.finora.ui.operations.EditorMoreMenu
 import com.yehor.finora.ui.operations.FORM_MINUS
 import com.yehor.finora.ui.operations.RecentCategoriesRow
-import com.yehor.finora.ui.operations.ShelfDivider
 import com.yehor.finora.ui.operations.ShelfIcon
 import com.yehor.finora.ui.operations.ShelfRow
 import com.yehor.finora.ui.operations.ShelfValue
-import com.yehor.finora.ui.operations.SmallPill
 import com.yehor.finora.ui.operations.TagsShelfRow
 import java.text.DecimalFormatSymbols
 import java.time.LocalDate
@@ -92,6 +94,7 @@ class RecurringEditCallbacks(
     val onFirstDateChange: (LocalDate) -> Unit = {},
     val onEndDateChange: (LocalDate?) -> Unit = {},
     val onSave: () -> Unit = {},
+    val onDelete: () -> Unit = {},
     val onNavigateCreateCategory: ((String) -> Unit)? = null,
 )
 
@@ -106,9 +109,16 @@ fun RecurringEditScreen(
         if (state.saved) onBack()
     }
 
+    // User close paths (✕, Back) ask first; the saved effect above calls onBack directly.
+    val guard = rememberCloseGuard()
+    val hasUnsavedChanges by rememberUpdatedState(state.hasUnsavedChanges)
+    val requestClose = { if (guard.request(hasUnsavedChanges)) onBack() }
+    val latestRequestClose by rememberUpdatedState(requestClose)
+    BackHandler(enabled = true) { latestRequestClose() }
+
     val callbacks = remember(viewModel, onBack, onNavigateCreateCategory) {
         RecurringEditCallbacks(
-            onBack = onBack,
+            onBack = { latestRequestClose() },
             onKindChange = viewModel::onKindChange,
             onNameChange = viewModel::onNameChange,
             onAmountChange = viewModel::onAmountChange,
@@ -123,12 +133,21 @@ fun RecurringEditScreen(
             onFirstDateChange = viewModel::onFirstDateChange,
             onEndDateChange = viewModel::onEndDateChange,
             onSave = viewModel::save,
+            onDelete = viewModel::onDeleteRequest,
             onNavigateCreateCategory = onNavigateCreateCategory,
         )
     }
 
     RecurringEditContent(state, callbacks)
     SaveDialogs(state, viewModel)
+    DiscardChangesAlert(guard, onDiscard = onBack)
+    state.deleteCount?.let { count ->
+        RecurringDeleteAlert(
+            generatedCount = count,
+            onConfirm = viewModel::onConfirmDelete,
+            onDismiss = viewModel::onDismissDelete,
+        )
+    }
 }
 
 @Composable
@@ -162,8 +181,23 @@ fun RecurringEditContent(state: RecurringEditUiState, callbacks: RecurringEditCa
     val cta = RecurringCtaLogic.cta(state)
 
     FormScreen(
-        title = stringResource(if (state.isEdit) R.string.recurring_form_edit_title else R.string.recurring_form_new_title),
-        onBack = callbacks.onBack,
+        topBar = {
+            EditorHeaderRow(
+                tabs = listOf(
+                    stringResource(R.string.transaction_kind_expense),
+                    stringResource(R.string.transaction_kind_income),
+                ),
+                selected = if (isIncome) 1 else 0,
+                locked = form.typeLocked,
+                onSelect = { callbacks.onKindChange(if (it == 1) TransactionKind.INCOME else TransactionKind.EXPENSE) },
+                onClose = callbacks.onBack,
+                menu = if (state.isEdit) {
+                    { EditorMoreMenu(onDuplicate = null, onDelete = callbacks.onDelete) }
+                } else {
+                    null
+                },
+            )
+        },
         bottomBar = {
             FormCtaBar(
                 label = recurringCtaLabel(
@@ -175,8 +209,6 @@ fun RecurringEditContent(state: RecurringEditUiState, callbacks: RecurringEditCa
             )
         },
     ) {
-        FormKindTabs(kind = form.kind, locked = form.typeLocked, onKindChange = callbacks.onKindChange)
-
         FormAmountSection(
             amountText = form.amountText,
             sign = if (isIncome) "+" else FORM_MINUS,
@@ -196,7 +228,7 @@ fun RecurringEditContent(state: RecurringEditUiState, callbacks: RecurringEditCa
         val categoryMissing = ScheduleDraftError.CATEGORY_MISSING in state.errors && form.amountText.isNotBlank()
         GroupedCard(Modifier.fillMaxWidth().padding(top = 8.dp).errorOutline(nameTooLong || nameEmpty || categoryMissing)) {
             NameRow(state, callbacks.onNameChange)
-            ShelfDivider()
+            FinoraDivider(start = 62.dp, end = 14.dp)
             CategoryShelfRow(
                 tree = tree,
                 categoryType = categoryType,
@@ -205,7 +237,7 @@ fun RecurringEditContent(state: RecurringEditUiState, callbacks: RecurringEditCa
                 showError = categoryMissing,
                 onClick = { pickCategory = true },
             )
-            ShelfDivider()
+            FinoraDivider(start = 62.dp, end = 14.dp)
             TagsShelfRow(
                 allTags = state.allTags,
                 selectedTagIds = form.selectedTagIds,
@@ -235,9 +267,9 @@ fun RecurringEditContent(state: RecurringEditUiState, callbacks: RecurringEditCa
             ),
         ) {
             RepeatsRow(state, callbacks)
-            ShelfDivider()
+            FinoraDivider(start = 62.dp, end = 14.dp)
             StartDateRow(state, callbacks)
-            ShelfDivider()
+            FinoraDivider(start = 62.dp, end = 14.dp)
             EndDateRow(state, callbacks)
         }
         PreviewRow(state)
@@ -407,7 +439,8 @@ private fun StartDateRow(state: RecurringEditUiState, callbacks: RecurringEditCa
         },
     )
     if (picking) {
-        FormDatePickerDialog(
+        FormDateSheet(
+            title = stringResource(if (form.isEdit) R.string.recurring_form_next_occurrence else R.string.recurring_form_starts_on),
             initial = form.firstDate,
             maxDate = ScheduleDraftValidator.MAX_DATE,
             onDismiss = { picking = false },
@@ -435,7 +468,7 @@ private fun EndDateRow(state: RecurringEditUiState, callbacks: RecurringEditCall
             )
             if (end != null) {
                 SmallPill(
-                    text = stringResource(R.string.recurring_form_clear_end),
+                    label = stringResource(R.string.recurring_form_clear_end),
                     onClick = { callbacks.onEndDateChange(null) },
                 )
             } else {
@@ -444,7 +477,8 @@ private fun EndDateRow(state: RecurringEditUiState, callbacks: RecurringEditCall
         },
     )
     if (picking) {
-        FormDatePickerDialog(
+        FormDateSheet(
+            title = stringResource(R.string.recurring_form_ends_on),
             initial = form.endDate ?: form.firstDate,
             maxDate = ScheduleDraftValidator.MAX_DATE,
             onDismiss = { picking = false },
@@ -485,43 +519,20 @@ private fun PreviewRow(state: RecurringEditUiState) {
 // Dialogs
 // ---------------------------------------------------------------------------
 
-/** Obsidian alert: 28dp raised container, mint pill confirm, text-pill dismiss. */
-@Composable
-private fun RecurringAlert(
-    title: String,
-    body: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    dismissLabel: String? = stringResource(R.string.action_cancel),
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = { PrimaryButton(text = confirmLabel, onClick = onConfirm, fillWidth = false) },
-        dismissButton = dismissLabel?.let { label ->
-            { TextButton(onClick = onDismiss, shape = PillShape) { Text(label) } }
-        },
-    )
-}
-
 @Composable
 private fun SaveDialogs(state: RecurringEditUiState, viewModel: RecurringEditViewModel) {
     when (val gate = state.gate) {
         null -> Unit
-        is SaveGate.CurrencyChange -> RecurringAlert(
+        is SaveGate.CurrencyChange -> FinoraAlert(
             title = stringResource(R.string.recurring_currency_title),
-            body = stringResource(R.string.recurring_currency_body, gate.info.newFormatted, gate.info.oldFormatted),
+            text = stringResource(R.string.recurring_currency_body, gate.info.newFormatted, gate.info.oldFormatted),
             confirmLabel = stringResource(R.string.recurring_currency_confirm),
             onConfirm = viewModel::onConfirmGate,
             onDismiss = viewModel::onDismissGate,
         )
-        is SaveGate.PastOccurrences -> RecurringAlert(
+        is SaveGate.PastOccurrences -> FinoraAlert(
             title = pluralStringResource(R.plurals.recurring_past_title, gate.count, gate.count),
-            body = stringResource(R.string.recurring_past_body, rangeText(gate.first, gate.last)),
+            text = stringResource(R.string.recurring_past_body, rangeText(gate.first, gate.last)),
             confirmLabel = stringResource(R.string.recurring_past_confirm),
             onConfirm = viewModel::onConfirmGate,
             onDismiss = viewModel::onDismissGate,
@@ -529,9 +540,9 @@ private fun SaveDialogs(state: RecurringEditUiState, viewModel: RecurringEditVie
     }
 
     if (state.showOpeningOrderDialog) {
-        RecurringAlert(
+        FinoraAlert(
             title = stringResource(R.string.account_form_initial_date),
-            body = stringResource(R.string.recurring_opening_order_body),
+            text = stringResource(R.string.recurring_opening_order_body),
             confirmLabel = stringResource(R.string.action_confirm),
             onConfirm = viewModel::onConfirmOpeningOrder,
             onDismiss = viewModel::onDismissOpeningOrder,
@@ -539,9 +550,9 @@ private fun SaveDialogs(state: RecurringEditUiState, viewModel: RecurringEditVie
     }
 
     if (state.showArchivedError) {
-        RecurringAlert(
+        FinoraAlert(
             title = stringResource(R.string.recurring_error_title),
-            body = stringResource(R.string.recurring_error_archived),
+            text = stringResource(R.string.recurring_error_archived),
             confirmLabel = stringResource(R.string.recurring_error_ok),
             onConfirm = viewModel::onDismissArchivedError,
             onDismiss = viewModel::onDismissArchivedError,

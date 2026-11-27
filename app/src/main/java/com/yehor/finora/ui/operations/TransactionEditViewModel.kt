@@ -9,6 +9,7 @@ import com.yehor.finora.data.repo.FutureDateException
 import com.yehor.finora.data.repo.OpeningBalanceOrderException
 import com.yehor.finora.data.repo.RecurringRepository
 import com.yehor.finora.data.repo.TagRepository
+import com.yehor.finora.data.repo.SettingsRepository
 import com.yehor.finora.data.repo.TransactionRepository
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.Balance
@@ -21,7 +22,6 @@ import com.yehor.finora.domain.model.OperationType
 import com.yehor.finora.domain.money.AmountParseResult
 import com.yehor.finora.domain.money.AmountParser
 import com.yehor.finora.domain.money.Currency
-import com.yehor.finora.domain.money.CurrencyRegistry
 import com.yehor.finora.domain.money.Money
 import com.yehor.finora.domain.money.MoneyOverflowException
 import com.yehor.finora.domain.operation.ReassignmentDialogInfo
@@ -89,12 +89,18 @@ data class TransactionEditUiState(
     val createAnother: Boolean = false,
     /** Incremented each time "save and create another" succeeds; the screen shows a confirmation. */
     val savedAnotherCount: Int = 0,
+    /** The display currency, used while no account is selected. */
+    val displayCurrency: Currency? = null,
+    /** The saved fields once the form was ready; null until then. */
+    val baseline: TransactionFields? = null,
 ) {
+    val hasUnsavedChanges: Boolean get() = baseline != null && savedFields() != baseline
+
     val selectedAccount: Account?
         get() = accounts.find { it.account.id == selectedAccountId }?.account
 
     val currency: Currency
-        get() = selectedAccount?.currency ?: accounts.firstOrNull()?.account?.currency ?: CurrencyRegistry.all.first()
+        get() = formCurrency(selectedAccount?.currency, displayCurrency)
 
     val canSave: Boolean
         get() = errors.isEmpty() && selectedAccountId != null
@@ -108,6 +114,7 @@ class TransactionEditViewModel @AssistedInject constructor(
     private val recurringRepository: RecurringRepository,
     categoryRepository: CategoryRepository,
     tagRepository: TagRepository,
+    settingsRepository: SettingsRepository,
 ) : ViewModel() {
     @AssistedFactory interface Factory : KeyedFactory<EditorArgs, TransactionEditViewModel>
 
@@ -138,7 +145,8 @@ class TransactionEditViewModel @AssistedInject constructor(
         accountRepository.observeAll(),
         categoryRepository.observeAll(),
         tagRepository.observeAllWithUsage(),
-    ) { current, accountsWithBalance, categories, tagsWithUsage ->
+        settingsRepository.displayCurrency,
+    ) { current, accountsWithBalance, categories, tagsWithUsage, display ->
         val originalId = current.originalAccountId
         val pickable = accountsWithBalance.map { it.account }
             .filter { it.status == AccountStatus.ACTIVE || it.id == originalId }
@@ -147,6 +155,7 @@ class TransactionEditViewModel @AssistedInject constructor(
             accounts = pickable,
             categories = categories,
             allTags = tagsWithUsage.map { it.tag },
+            displayCurrency = display.currency,
             balances = accountsWithBalance.mapNotNull { row ->
                 (row.balance as? Balance.Value)?.let { row.account.id to it.money }
             }.toMap(),
@@ -204,12 +213,14 @@ class TransactionEditViewModel @AssistedInject constructor(
                 }
             }
         } else {
-            val accounts = if (presetArg > 0) accountRepository.getAccounts() else emptyList()
-            presetAccountId(presetArg, accounts, transactionRepository.defaultAccountId())?.let { accountId ->
+            val accounts = accountRepository.getAccounts()
+            presetAccountId(presetArg, accounts, defaultNewAccountId(transactionRepository.defaultAccountId(), accounts))?.let { accountId ->
                 _state.value = _state.value.copy(selectedAccountId = accountId)
             }
         }
         loadRecentCategories(_state.value.kind)
+        // The baseline is the last write: it is taken once the source, the default account and the categories are in.
+        _state.value = _state.value.withBaseline()
     }
 
     private fun applySource(item: TransactionItem) {
@@ -271,19 +282,9 @@ class TransactionEditViewModel @AssistedInject constructor(
         _state.value = _state.value.copy(time = time, dateTouched = true)
     }
 
-    /**
-     * Carries over what was typed on the Transfer tab. The amount and description only fill empty fields; the
-     * account replaces the default one, and a date/time is passed only when the user deliberately picked it there.
-     */
-    fun prefill(amountText: String, accountId: Long?, date: LocalDate?, time: LocalTime?, description: String) {
-        val s = _state.value
-        _state.value = s.copy(
-            amountText = if (s.amountText.isEmpty()) amountText else s.amountText,
-            selectedAccountId = accountId ?: s.selectedAccountId,
-            date = date ?: s.date,
-            time = time ?: s.time,
-            description = if (s.description.isEmpty()) description else s.description,
-        )
+    /** Carries over what was typed on the Transfer tab; see [prefilled]. */
+    fun prefill(amountText: String, accountId: Long?, date: LocalDate?, time: LocalTime?, description: String, rebase: Boolean) {
+        _state.value = _state.value.prefilled(amountText, accountId, date, time, description, rebase)
     }
 
     fun onDescriptionChange(description: String) {
@@ -382,19 +383,7 @@ class TransactionEditViewModel @AssistedInject constructor(
 
     /** Keeps kind, account and date (batch entry usually shares them) and clears the rest. */
     private suspend fun resetForNextEntry() {
-        _state.value = _state.value.copy(
-            amountText = "",
-            selectedCategoryId = null,
-            description = "",
-            selectedTagIds = emptySet(),
-            pendingTagNames = emptyList(),
-            time = LocalTime.now().withSecond(0).withNano(0),
-            isOverflow = false,
-            reassignmentInfo = null,
-            showOpeningOrderDialog = false,
-            createAnother = false,
-            savedAnotherCount = _state.value.savedAnotherCount + 1,
-        )
+        _state.value = _state.value.nextEntry(LocalTime.now())
         loadRecentCategories(_state.value.kind)
     }
 

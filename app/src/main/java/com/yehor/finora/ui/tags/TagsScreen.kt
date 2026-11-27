@@ -1,6 +1,9 @@
 package com.yehor.finora.ui.tags
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,17 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -54,6 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yehor.finora.R
+import com.yehor.finora.designsystem.component.dialog.FinoraAlert
+import com.yehor.finora.designsystem.component.display.EmptyCard
+import com.yehor.finora.designsystem.component.display.EmptyState
+import com.yehor.finora.designsystem.component.input.SearchField
+import com.yehor.finora.designsystem.component.list.FinoraDivider
+import com.yehor.finora.designsystem.component.navigation.TopBar
+import com.yehor.finora.designsystem.motion.pressScale
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.domain.tag.Tag
 import com.yehor.finora.domain.tag.TagNameError
 import com.yehor.finora.domain.tag.TagWithUsage
@@ -64,19 +71,18 @@ import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
+import com.yehor.finora.designsystem.component.sheet.SheetHeader
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.theme.PillShape
-import com.yehor.finora.ui.common.OrganizeTopBar
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import com.yehor.finora.designsystem.theme.hairline
-import androidx.compose.ui.text.style.TextAlign
 import com.yehor.finora.ui.common.ColorPicker
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.designsystem.theme.finance
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 @Composable
 fun TagsScreen(
@@ -129,7 +135,7 @@ internal fun TagsContent(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            OrganizeTopBar(stringResource(R.string.tags_title), onBack) {
+            TopBar(stringResource(R.string.tags_title), onBack) {
                 if (state.tags.isNotEmpty()) {
                     RoundIconButton(AppIcons.Add, stringResource(R.string.tags_add), onAdd)
                 }
@@ -137,7 +143,14 @@ internal fun TagsContent(
         },
     ) { padding ->
         if (state.tags.isEmpty()) {
-            TagsEmptyState(onAdd = onAdd, modifier = Modifier.fillMaxSize().padding(padding))
+            EmptyState(
+                icon = AppIcons.Tag,
+                title = stringResource(R.string.tags_empty_title),
+                body = stringResource(R.string.tags_empty_body),
+                modifier = Modifier.padding(padding).padding(bottom = shellBottomPadding),
+                actionLabel = stringResource(R.string.tags_add),
+                onAction = onAdd,
+            )
         } else {
             TagsList(
                 tags = state.tags,
@@ -181,13 +194,14 @@ private fun TagsList(
 
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = FinoraSpacing.screen, end = FinoraSpacing.screen, top = 4.dp, bottom = shellBottomPadding + 24.dp),
     ) {
         if (showSearch) {
             item(key = "search") {
-                TagSearchField(
+                SearchField(
                     query = query,
                     onQueryChange = onQueryChange,
+                    placeholder = stringResource(R.string.tag_search_hint),
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
@@ -209,12 +223,14 @@ private fun TagsList(
             }
         }
         if (visible.isEmpty()) {
-            item(key = "no-results") { NoResults(query = effectiveQuery) }
+            item(key = "no-results") {
+                EmptyCard(stringResource(R.string.tag_no_results, effectiveQuery.trim()), icon = AppIcons.SearchEmpty)
+            }
         } else {
             item(key = "tags") {
                 GroupedCard(Modifier.fillMaxWidth()) {
                     visible.forEachIndexed { index, item ->
-                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        if (index > 0) FinoraDivider(start = 14.dp, end = 14.dp)
                         TagRow(
                             item = item,
                             onClick = { onShowTransactions(item.tag.id) },
@@ -231,106 +247,33 @@ private fun TagsList(
 }
 
 @Composable
-private fun TagSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    TextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth(),
-        singleLine = true,
-        placeholder = { Text(stringResource(R.string.tag_search_hint)) },
-        leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(AppIcons.Close, contentDescription = stringResource(R.string.filter_clear))
-                }
-            }
-        },
-        shape = PillShape,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            errorIndicatorColor = Color.Transparent,
-        ),
-    )
-}
-
-@Composable
 private fun SortPill(sortOrder: TagSortOrder, onSortChange: (TagSortOrder) -> Unit) {
     val next = if (sortOrder == TagSortOrder.MOST_USED) TagSortOrder.NAME else TagSortOrder.MOST_USED
     val isDark = MaterialTheme.finance.isDark
-    Row(
+    val interaction = remember { MutableInteractionSource() }
+    Box(
         Modifier
             .heightIn(min = 48.dp)
-            .clip(PillShape)
-            .clickable(role = Role.Button) { onSortChange(next) }
-            .padding(vertical = 5.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainer, PillShape)
-            .border(hairline(isDark), PillShape)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onSortChange(next) },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(AppIcons.Sort, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-        Text(
-            stringResource(if (sortOrder == TagSortOrder.MOST_USED) R.string.tag_sort_most_used else R.string.tag_sort_name),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun NoResults(query: String) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            AppIcons.SearchEmpty,
-            contentDescription = null,
-            modifier = Modifier.size(48.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = stringResource(R.string.tag_no_results, query.trim()),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun TagsEmptyState(onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.padding(18.dp), contentAlignment = Alignment.Center) {
-        GroupedCard(Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                RoundIcon(AppIcons.Tag, MaterialTheme.colorScheme.primary, size = 64.dp)
-                Text(
-                    stringResource(R.string.tags_empty_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    stringResource(R.string.tags_empty_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                PrimaryButton(stringResource(R.string.tags_add), onAdd)
-            }
+        Row(
+            Modifier
+                .pressScale(interaction)
+                .clip(PillShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer, PillShape)
+                .border(hairline(isDark), PillShape)
+                .indication(interaction, LocalIndication.current)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(AppIcons.Sort, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Text(
+                stringResource(if (sortOrder == TagSortOrder.MOST_USED) R.string.tag_sort_most_used else R.string.tag_sort_name),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -357,9 +300,7 @@ private fun TagRow(
         subtitle = pluralStringResource(R.plurals.tags_usage_count, item.usageCount, item.usageCount),
         trailing = {
             Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(AppIcons.More, contentDescription = stringResource(R.string.action_more_options))
-                }
+                RoundIconButton(AppIcons.More, stringResource(R.string.action_more_options), { menuOpen = true })
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_edit)) },
@@ -431,19 +372,19 @@ internal fun TagEditSheetContent(
     val enabled = TagFormLogic.isEnabled(action)
     val hasError = state.error != null || state.isDuplicate
 
+    // The fields scroll; the button stays under them, so it sits right above the keyboard when it is open.
     Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 16.dp),
+        modifier = modifier.padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            stringResource(if (state.isEdit) R.string.tag_form_edit_title else R.string.tag_form_new_title),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.semantics { heading() },
-        )
+        SheetHeader(stringResource(if (state.isEdit) R.string.tag_form_edit_title else R.string.tag_form_new_title))
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             GroupedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -532,31 +473,18 @@ private fun TagDeleteDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(AppIcons.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-        title = { Text(stringResource(R.string.tag_delete_title_named, state.tag.name)) },
-        text = {
-            if (state.usageCount > 0) {
-                Text(pluralStringResource(R.plurals.tag_delete_body, state.usageCount, state.usageCount))
-            } else {
-                Text(stringResource(R.string.tag_delete_body_unused))
-            }
+    FinoraAlert(
+        title = stringResource(R.string.tag_delete_title_named, state.tag.name),
+        text = if (state.usageCount > 0) {
+            pluralStringResource(R.plurals.tag_delete_body, state.usageCount, state.usageCount)
+        } else {
+            stringResource(R.string.tag_delete_body_unused)
         },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                shape = PillShape,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Text(stringResource(R.string.action_delete))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        confirmLabel = stringResource(R.string.action_delete),
+        destructive = true,
+        icon = AppIcons.Delete,
     )
 }
 
@@ -602,7 +530,7 @@ private fun PreviewSheet(dark: Boolean) {
     PreviewTheme(dark) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
             TagEditSheetContent(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = FinoraSpacing.screen),
                 state = TagDialogState(isEdit = true, tagId = 1, name = "Vacation", color = 0xFF2563EB),
                 name = "Vacation",
                 color = 0xFF2563EB,

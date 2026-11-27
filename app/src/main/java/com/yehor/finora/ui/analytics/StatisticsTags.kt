@@ -1,8 +1,9 @@
 package com.yehor.finora.ui.analytics
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,11 +43,12 @@ import com.yehor.finora.R
 import com.yehor.finora.designsystem.chart.WaveChart
 import com.yehor.finora.designsystem.component.input.FilterPill
 import com.yehor.finora.designsystem.component.input.SegmentedPill
+import com.yehor.finora.designsystem.component.list.FinoraVerticalDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
+import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.finance
-import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.analytics.Bucket
 import com.yehor.finora.domain.analytics.BucketUnit
@@ -221,9 +224,9 @@ internal fun TagFigures(
         GroupedCard(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Figure(R.string.stats_total_income, figures.income, finance.income, signed = false) { onOpen(setOf(OperationType.INCOME)) }
-                FigureDivider()
+                FinoraVerticalDivider(Modifier.align(Alignment.CenterVertically), height = 36.dp)
                 Figure(R.string.stats_total_expense, figures.expense, scheme.onSurface, signed = false) { onOpen(setOf(OperationType.EXPENSE)) }
-                FigureDivider()
+                FinoraVerticalDivider(Modifier.align(Alignment.CenterVertically), height = 36.dp)
                 val net = figures.net?.estimate?.amountMinor ?: 0L
                 val netTint = when {
                     net > 0 -> finance.income
@@ -236,10 +239,12 @@ internal fun TagFigures(
             }
             val transferred = figures.transferred
             if (transferred != null) {
+                val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onOpen(setOf(OperationType.TRANSFER)) }
+                        .pressScale(interaction)
+                        .clickable(interactionSource = interaction, indication = LocalIndication.current) { onOpen(setOf(OperationType.TRANSFER)) }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -250,7 +255,7 @@ internal fun TagFigures(
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    AmountText(transferred, color = scheme.onSurface)
+                    CellAmount(transferred, color = scheme.onSurface)
                 }
             }
         }
@@ -272,11 +277,13 @@ internal fun TagFigures(
 
 @Composable
 private fun RowScope.Figure(label: Int, cell: Cell?, color: Color, signed: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier
             .weight(1f)
+            .pressScale(interaction)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = cell != null, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = cell != null, onClick = onClick)
             .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -290,19 +297,8 @@ private fun RowScope.Figure(label: Int, cell: Cell?, color: Color, signed: Boole
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        AmountText(cell, color = color, signed = signed)
+        CellAmount(cell, color = color, signed = signed)
     }
-}
-
-@Composable
-private fun RowScope.FigureDivider() {
-    Box(
-        Modifier
-            .align(Alignment.CenterVertically)
-            .width(1.dp)
-            .height(36.dp)
-            .background(hairline(MaterialTheme.finance.isDark).brush),
-    )
 }
 
 /** "Over time" with the Spent / Earned / Moved switch, and a wave of the period's buckets. */
@@ -399,22 +395,18 @@ internal fun accountBreakdown(
     )
 }
 
-/** By-tag rows of a breakdown; "No tag" is grey and does not open anything. */
+/** By-tag rows of a breakdown; a line without a tag is skipped, so colours go to tags only. */
 @Composable
 internal fun tagBreakdown(lines: List<BreakdownLine>, tags: List<Tag>, onOpen: (Long) -> Unit): List<BreakdownItem> =
-    lines.mapIndexed { index, line ->
-        val tag = tags.firstOrNull { it.id == line.id }
-        BreakdownItem(
-            key = line.id ?: -1L,
-            label = tag?.name ?: stringResource(R.string.stats_no_tag),
-            icon = AppIcons.Tag,
-            tint = when {
-                tag == null -> MaterialTheme.colorScheme.outline
-                tag.color != null -> MaterialTheme.finance.accent(tag.color)
-                else -> MaterialTheme.finance.accent(fallbackColor(index + 1))
-            },
-            cell = line.cell,
-            share = line.share,
-            onClick = tag?.let { { onOpen(it.id) } },
-        )
-    }
+    lines.mapNotNull { line -> tags.firstOrNull { it.id == line.id }?.let { line to it } }
+        .mapIndexed { index, (line, tag) ->
+            BreakdownItem(
+                key = tag.id,
+                label = tag.name,
+                icon = AppIcons.Tag,
+                tint = if (tag.color != null) MaterialTheme.finance.accent(tag.color) else MaterialTheme.finance.accent(fallbackColor(index + 1)),
+                cell = line.cell,
+                share = line.share,
+                onClick = { onOpen(tag.id) },
+            )
+        }

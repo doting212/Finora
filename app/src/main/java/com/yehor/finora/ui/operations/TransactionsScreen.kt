@@ -38,8 +38,10 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.RoundIconButton
 import com.yehor.finora.designsystem.component.display.FinoraSnackbarHost
+import com.yehor.finora.designsystem.component.input.SearchField
 import com.yehor.finora.designsystem.component.navigation.SpeedDialItem
 import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
@@ -62,6 +64,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
+import com.yehor.finora.ui.navigation.shellBottomPadding
 
 @Composable
 fun TransactionsScreen(
@@ -121,9 +124,9 @@ fun TransactionsScreen(
     val speedDial = remember(canTransfer, expenseLabel, incomeLabel, transferLabel) {
         // Listed top to bottom; the last item sits nearest the button.
         buildList {
-            if (canTransfer) add(SpeedDialItem(transferLabel, AppIcons.Transfer, { latestAddTransfer() }, primary = false))
-            add(SpeedDialItem(incomeLabel, AppIcons.Add, { latestAddIncome() }, primary = false))
-            add(SpeedDialItem(expenseLabel, AppIcons.Remove, { latestAddExpense() }, primary = true))
+            if (canTransfer) add(SpeedDialItem(transferLabel, AppIcons.Transfer, { latestAddTransfer() }))
+            add(SpeedDialItem(incomeLabel, AppIcons.Add, { latestAddIncome() }))
+            add(SpeedDialItem(expenseLabel, AppIcons.Remove, { latestAddExpense() }))
         }
     }
     BindShellFab(listState, speedDial, stringResource(R.string.transactions_add)) { latestAddExpense() }
@@ -167,7 +170,7 @@ fun TransactionsScreen(
         FinoraSnackbarHost(
             snackbarHostState, Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = ShellFabClearance))
+                .padding(bottom = shellBottomPadding + ShellFabClearance))
     }
 
     if (categorySheetOpen) {
@@ -241,9 +244,10 @@ internal fun TransactionsContent(
         .statusBarsPadding()) {
         TitleRow(onOpenSort = onOpenSort, onExportCsv = onExportCsv, onBack = onBack)
         SearchField(
-            value = searchInput,
-            onValueChange = onSearchInput,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+            query = searchInput,
+            onQueryChange = onSearchInput,
+            placeholder = stringResource(R.string.transactions_search_hint),
+            modifier = Modifier.padding(horizontal = FinoraSpacing.screen, vertical = 4.dp),
         )
         FilterBar(
             state = state,
@@ -257,7 +261,12 @@ internal fun TransactionsContent(
         val isEmpty = source.count == 0
         when {
             isEmpty && isLoading -> Box(Modifier.fillMaxSize())
-            isEmpty -> EmptyState(filtered = state.filter.isActive, onClearFilters = onClearFilters, onAdd = onAdd)
+            isEmpty -> TransactionsEmptyState(
+                filtered = state.filter.isActive,
+                onClearFilters = onClearFilters,
+                onAdd = onAdd,
+                modifier = Modifier.padding(bottom = shellBottomPadding),
+            )
             else -> TransactionsList(state, source, listState, onOpenTransaction)
         }
     }
@@ -267,8 +276,8 @@ internal fun TransactionsContent(
 private fun TitleRow(onOpenSort: () -> Unit, onExportCsv: () -> Unit, onBack: (() -> Unit)?) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
-        // With a back button the row starts like OrganizeTopBar: 12dp, then the button's own hit area.
-        Modifier.padding(start = if (onBack != null) 12.dp else 18.dp, end = 12.dp, top = 8.dp),
+        // With a back button the row starts like TopBar: 12dp, then the button's own hit area.
+        Modifier.padding(start = if (onBack != null) 12.dp else FinoraSpacing.screen, end = 12.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {

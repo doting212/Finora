@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
@@ -67,15 +68,25 @@ private object Sample {
             delta = null,
         )
 
-    private fun report(breadcrumb: List<Category>, lines: List<CategoryLine>): CategoryReport = CategoryReport(
-        total = cell(142_050),
-        previousTotal = null,
-        totalDelta = null,
-        levelTotal = cell(lines.sumOf { it.row.cell.estimate?.amountMinor ?: 0L }),
-        breadcrumb = breadcrumb,
-        lines = lines,
-        split = TopSplit(lines.map { it.row }, null, null),
-    )
+    private fun report(
+        breadcrumb: List<Category>,
+        lines: List<CategoryLine>,
+        emptyChildren: List<Category> = emptyList(),
+    ): CategoryReport {
+        val levelMinor = lines.sumOf { it.row.cell.estimate?.amountMinor ?: 0L }
+        return CategoryReport(
+            total = cell(142_050),
+            previousTotal = null,
+            totalDelta = null,
+            levelTotal = cell(levelMinor, lines.sumOf { it.row.cell.operationCount }),
+            breadcrumb = breadcrumb,
+            lines = lines,
+            split = TopSplit(lines.map { it.row }, null, null),
+            emptyChildren = emptyChildren.map { DrillRow(it.id, it, Cell.NONE, isDirect = false, hasChildren = false) },
+            allDirect = breadcrumb.isNotEmpty() && lines.isNotEmpty() && lines.all { it.row.isDirect },
+            drillShare = if (breadcrumb.isEmpty()) null else Share((levelMinor * 1000 / 142_050).toInt()),
+        )
+    }
 
     val level1 = report(
         emptyList(),
@@ -95,6 +106,23 @@ private object Sample {
             line(dineIn, 16_000, 47_000),
             line(restaurants, 2_000, 47_000, direct = true),
         ),
+    )
+
+    /** Variant B: Food & Dining opened, money split between a subcategory and Food itself, one child empty. */
+    val split = report(
+        listOf(food),
+        listOf(
+            line(restaurants, 47_000, 81_200, children = true),
+            line(food, 34_200, 81_200, direct = true),
+        ),
+        emptyChildren = listOf(groceries),
+    )
+
+    /** Variant C: Transport opened, everything booked on Transport itself. */
+    val allDirect = report(
+        listOf(transport),
+        listOf(line(transport, 31_050, 31_050, direct = true)),
+        emptyChildren = listOf(taxi),
     )
 
     private fun tag(id: Long, name: String) = Tag(id, name, null, 0L)
@@ -128,7 +156,7 @@ private object Sample {
 @Composable
 private fun ContentPreview(dark: Boolean, content: @Composable () -> Unit) = PreviewTheme(dark) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 18.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = FinoraSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) { content() }
 }
@@ -162,6 +190,22 @@ private fun CategoriesLevel3Preview() = CategoriesPreview(dark = false, Sample.l
 @Preview(showBackground = true, heightDp = 520, backgroundColor = 0xFF121314)
 @Composable
 private fun CategoriesLevel3DarkPreview() = CategoriesPreview(dark = true, Sample.level3)
+
+@Preview(showBackground = true, heightDp = 520)
+@Composable
+private fun CategoriesSplitPreview() = CategoriesPreview(dark = false, Sample.split)
+
+@Preview(showBackground = true, heightDp = 520, backgroundColor = 0xFF121314)
+@Composable
+private fun CategoriesSplitDarkPreview() = CategoriesPreview(dark = true, Sample.split)
+
+@Preview(showBackground = true, heightDp = 520)
+@Composable
+private fun CategoriesAllDirectPreview() = CategoriesPreview(dark = false, Sample.allDirect)
+
+@Preview(showBackground = true, heightDp = 520, backgroundColor = 0xFF121314)
+@Composable
+private fun CategoriesAllDirectDarkPreview() = CategoriesPreview(dark = true, Sample.allDirect)
 
 @Composable
 private fun TagRankingPreview(dark: Boolean) = ContentPreview(dark) {

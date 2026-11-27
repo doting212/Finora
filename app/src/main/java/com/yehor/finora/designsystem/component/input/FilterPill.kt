@@ -1,14 +1,14 @@
 package com.yehor.finora.designsystem.component.input
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,22 +17,37 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.PillShape
+import com.yehor.finora.designsystem.theme.DISABLED_ALPHA
+import com.yehor.finora.designsystem.theme.SOFT_TINT_ALPHA
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
 
-/** Filter chip; active shows primary tint and, when [onClear] is given, a clear glyph. */
+/**
+ * Filter chip: a 32dp visible pill inside a 48dp touch target. Active shows the primary soft tint and, when
+ * [onClear] is given, a clear glyph (a separate 48dp target). [leadingIcon] / [trailingIcon] are 16dp and
+ * tinted like the label. Press scale and ripple are drawn on the visible pill, not on the touch target.
+ * Disabled ([enabled] = false) dims the pill to [DISABLED_ALPHA] and never shows the active tint or the clear glyph;
+ * it still calls [onClick] so the caller can explain why, and [disabledReason] is exposed as the state description.
+ */
 @Composable
 fun FilterPill(
     label: String,
@@ -40,36 +55,64 @@ fun FilterPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onClear: (() -> Unit)? = null,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    enabled: Boolean = true,
+    disabledReason: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val showClear = active && onClear != null
-    val content = if (active) scheme.primary else scheme.onSurfaceVariant
-    val border = if (active) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.4f)) else hairline(MaterialTheme.finance.isDark)
-    // The whole 48dp-high outer box is the pill's hit area; the visual pill inside stays compact.
-    // The clear glyph is a separate 48dp target layered on top.
+    val isActive = active && enabled
+    val showClear = isActive && onClear != null
+    val content = if (isActive) scheme.primary else scheme.onSurfaceVariant
     val interaction = remember { MutableInteractionSource() }
+    var pill = Modifier
+        .height(32.dp)
+        .alpha(if (enabled) 1f else DISABLED_ALPHA)
+        .pressScale(interaction)
+        .clip(PillShape)
+        .background(if (isActive) scheme.primary.copy(alpha = SOFT_TINT_ALPHA) else scheme.surfaceContainer, PillShape)
+    if (!isActive) pill = pill.border(hairline(MaterialTheme.finance.isDark), PillShape)
     Box(
-        modifier.heightIn(min = 48.dp).pressScale(interaction).clip(PillShape)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick),
+        modifier
+            .heightIn(min = 48.dp)
+            .semantics {
+                selected = isActive
+                if (!enabled && disabledReason != null) stateDescription = disabledReason
+            }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier
-                .clip(PillShape)
-                .background(if (active) scheme.primary.copy(alpha = 0.12f) else scheme.surfaceContainer, PillShape)
-                .border(border, PillShape)
-                .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = if (showClear) 0.dp else 12.dp),
+            modifier = pill
+                .indication(interaction, ripple())
+                .padding(start = 12.dp, end = if (showClear) 0.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = content)
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelMedium, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (trailingIcon != null) {
+                Spacer(Modifier.width(4.dp))
+                Icon(trailingIcon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            }
             if (showClear) Spacer(Modifier.width(48.dp))
         }
         if (onClear != null && showClear) {
+            val clearInteraction = remember { MutableInteractionSource() }
+            // 48dp inert target; press scale and ripple are drawn on the 32dp circle inside the pill.
             Box(
-                Modifier.align(Alignment.CenterEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClear),
+                Modifier.align(Alignment.CenterEnd).size(48.dp)
+                    .clickable(interactionSource = clearInteraction, indication = null, role = Role.Button, onClick = onClear),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(AppIcons.Close, contentDescription = stringResource(R.string.filter_clear), tint = content, modifier = Modifier.size(14.dp))
+                Box(
+                    Modifier.size(32.dp).pressScale(clearInteraction).clip(CircleShape).indication(clearInteraction, ripple()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AppIcons.Close, contentDescription = stringResource(R.string.filter_clear), tint = content, modifier = Modifier.size(14.dp))
+                }
             }
         }
     }

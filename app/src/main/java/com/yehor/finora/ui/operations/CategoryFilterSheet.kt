@@ -1,25 +1,31 @@
 package com.yehor.finora.ui.operations
 
+import com.yehor.finora.designsystem.component.button.RoundIconButton
+import com.yehor.finora.designsystem.component.input.SearchField
+import com.yehor.finora.designsystem.component.list.RoundIcon
+import com.yehor.finora.designsystem.component.list.SelectableRow
+import com.yehor.finora.designsystem.component.list.sliceShape
+import com.yehor.finora.designsystem.theme.PillShape
+import com.yehor.finora.designsystem.theme.finance
+import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,13 +38,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.R
 import com.yehor.finora.domain.category.Category
@@ -47,11 +49,12 @@ import com.yehor.finora.domain.category.CategoryTree
 import com.yehor.finora.domain.model.CategoryType
 import com.yehor.finora.domain.model.OperationType
 import com.yehor.finora.domain.operation.TransactionFilter
+import com.yehor.finora.designsystem.component.display.EmptyCard
 import com.yehor.finora.designsystem.component.input.SegmentedPill
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
+import com.yehor.finora.designsystem.component.sheet.SheetHeader
 import com.yehor.finora.ui.common.ColorPalette
 import com.yehor.finora.ui.common.IconBadge
-import com.yehor.finora.designsystem.theme.finance
 
 
 // ---- Selection rules (pure, so they can be unit tested) ----
@@ -120,20 +123,7 @@ fun CategoryFilterSheet(
 
     FinoraSheet(onDismiss) {
         Column {
-            FilterSheetHeader(
-                title = stringResource(R.string.filter_categories),
-                showClear = selectedCount > 0,
-                onClear = {
-                    onFilterChange(
-                        filter.copy(
-                            categoryIds = emptySet(),
-                            exactCategoryIds = emptySet(),
-                            categoryExact = false,
-                            includeUncategorized = false,
-                        ),
-                    )
-                },
-            )
+            SheetHeader(title = stringResource(R.string.filter_categories))
 
             if (hasExpense && hasIncome) {
                 KindTabs(
@@ -145,7 +135,7 @@ fun CategoryFilterSheet(
                 )
             }
             if (categories.size > FILTER_SEARCH_THRESHOLD) {
-                FilterSearchField(
+                SearchField(
                     query,
                     { query = it },
                     stringResource(R.string.filter_categories_search),
@@ -163,11 +153,17 @@ fun CategoryFilterSheet(
                     item(key = row.node.category.id) {
                         val id = row.node.category.id
                         val isSelected = id in filter.categoryIds
-                        CategoryRow(
+                        CategoryTreeRow(
                             row = row,
-                            shape = filterGroupShape(index, rows.size),
+                            shape = sliceShape(index, rows.size),
                             selected = isSelected,
-                            covered = id in covered,
+                            coveredBy = if (id in covered) {
+                                tree.ancestorsOf(id)
+                                    .firstOrNull { it.id in filter.categoryIds && !filter.categoryExact && it.id !in filter.exactCategoryIds }
+                                    ?.name
+                            } else {
+                                null
+                            },
                             directOnly = isSelected && (filter.categoryExact || id in filter.exactCategoryIds),
                             expanded = id in expanded,
                             onToggle = { onFilterChange(filter.toggleCategory(id, tree)) },
@@ -178,12 +174,7 @@ fun CategoryFilterSheet(
                 }
                 if (rows.isEmpty()) {
                     item(key = "empty") {
-                        Text(
-                            stringResource(R.string.transactions_empty_filter_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
-                        )
+                        EmptyCard(stringResource(R.string.filter_categories_none_found), icon = AppIcons.SearchEmpty)
                     }
                 }
                 // Uncategorized is not tied to a type and always comes last.
@@ -197,7 +188,20 @@ fun CategoryFilterSheet(
                     }
                 }
             }
-            FilterSheetDone(onDismiss)
+            FilterSheetFooter(
+                onReset = {
+                    onFilterChange(
+                        filter.copy(
+                            categoryIds = emptySet(),
+                            exactCategoryIds = emptySet(),
+                            categoryExact = false,
+                            includeUncategorized = false,
+                        ),
+                    )
+                },
+                resetEnabled = selectedCount > 0,
+                onDone = onDismiss,
+            )
         }
     }
 }
@@ -244,41 +248,34 @@ private fun KindTabs(
 @Composable
 private fun UncategorizedRow(checked: Boolean, onToggle: () -> Unit) {
     Surface(shape = RoundedCornerShape(FilterRowRadius), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .clickable(role = Role.Checkbox, onClick = onToggle)
-                .heightIn(min = 60.dp)
-                .padding(start = 12.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
-            Box(
-                Modifier.size(36.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
+        SelectableRow(
+            title = stringResource(R.string.picker_uncategorized),
+            selected = checked,
+            onClick = onToggle,
+            controlAtStart = true,
+            icon = {
+                RoundIcon(
                     AppIcons.Help,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                    size = 36.dp,
+                    container = MaterialTheme.colorScheme.surfaceContainer,
                 )
-            }
-            Text(
-                stringResource(R.string.picker_uncategorized),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f).padding(start = 12.dp),
-            )
-        }
+            },
+        )
     }
 }
 
+/**
+ * One category in the tree: a checkbox row at full contrast, indented by depth with a hairline lead
+ * line, then the expand button and the scope pill beside it. A category covered by a selected parent
+ * (named by [coveredBy]) is checked and locked; a tap tells why.
+ */
 @Composable
-private fun CategoryRow(
+private fun CategoryTreeRow(
     row: VisibleRow,
     shape: Shape,
     selected: Boolean,
-    covered: Boolean,
+    coveredBy: String?,
     directOnly: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -288,78 +285,73 @@ private fun CategoryRow(
     val category = row.node.category
     val childCount = row.node.children.size
     val hasChildren = childCount > 0
-    val isChild = row.depth > 0
-    Surface(
-        shape = shape,
-        // Subcategories sit one tone up, so the hierarchy reads without lines.
-        color = if (isChild) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier
-                .clickable(enabled = !covered, role = Role.Checkbox, onClick = onToggle)
-                .heightIn(min = if (isChild) 52.dp else 60.dp)
-                .padding(start = (12 + row.depth * 24).dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-                .alpha(if (covered) 0.6f else 1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Leading checkbox: one column per depth, whether or not the row has a chevron.
-            Checkbox(
-                checked = selected || covered,
-                enabled = !covered,
-                onCheckedChange = null,
-                modifier = Modifier.padding(end = 12.dp),
-            )
-            IconBadge(
-                icon = category.icon,
-                color = category.color,
-                fallbackColor = ColorPalette.defaultFor(category.type),
-                size = if (isChild) 28 else 36,
-            )
-            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    category.name,
-                    style = if (isChild) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                when {
-                    row.parentName != null -> SecondaryLine(row.parentName)
-                    hasChildren && selected -> ScopePill(directOnly = directOnly, onClick = onToggleDirectOnly)
-                    hasChildren -> SecondaryLine(pluralStringResource(R.plurals.filter_subcategories_count, childCount, childCount))
-                }
-            }
-            if (hasChildren && row.parentName == null) {
-                IconButton(onClick = onToggleExpanded, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        if (expanded) AppIcons.Collapse else AppIcons.Expand,
-                        contentDescription = stringResource(
-                            if (expanded) R.string.filter_categories_collapse else R.string.filter_categories_expand,
-                        ),
+    val parentName = row.parentName
+    Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            if (row.depth > 0) {
+                Box(Modifier.width(16.dp * row.depth).fillMaxHeight()) {
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(hairline(MaterialTheme.finance.isDark).brush),
                     )
                 }
+            }
+            Column(Modifier.weight(1f)) {
+            SelectableRow(
+                title = category.name,
+                selected = selected || coveredBy != null,
+                onClick = onToggle,
+                controlAtStart = true,
+                icon = {
+                    IconBadge(
+                        icon = category.icon,
+                        color = category.color,
+                        fallbackColor = ColorPalette.defaultFor(category.type),
+                        size = 36,
+                    )
+                },
+                subtitle = when {
+                    parentName != null -> parentName
+                    hasChildren -> pluralStringResource(R.plurals.filter_subcategories_count, childCount, childCount)
+                    else -> null
+                },
+                locked = coveredBy != null,
+                disabledReason = coveredBy?.let { stringResource(R.string.filter_category_covered, it) },
+            )
+            // Under the name, aligned with it (row padding + checkbox + badge), so long names keep the width.
+            if (hasChildren && selected && parentName == null) {
+                ScopePill(
+                    directOnly = directOnly,
+                    onClick = onToggleDirectOnly,
+                    modifier = Modifier.padding(start = 14.dp + 24.dp + 12.dp + 36.dp + 12.dp, bottom = 12.dp),
+                )
+            }
+            }
+            if (hasChildren && parentName == null) {
+                RoundIconButton(
+                    if (expanded) AppIcons.Collapse else AppIcons.Expand,
+                    stringResource(if (expanded) R.string.filter_categories_collapse else R.string.filter_categories_expand),
+                    onToggleExpanded,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
             } else {
-                Box(Modifier.size(width = 12.dp, height = 44.dp))
+                Box(Modifier.width(12.dp))
             }
         }
     }
 }
 
-@Composable
-private fun SecondaryLine(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
 /** "With subcategories ▾" / "Direct only ▾": one tap flips how a selected parent matches. */
 @Composable
-private fun ScopePill(directOnly: Boolean, onClick: () -> Unit) {
+private fun ScopePill(directOnly: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
+        shape = PillShape,
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.height(28.dp),
+        modifier = modifier.height(28.dp),
     ) {
         Row(Modifier.padding(start = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(

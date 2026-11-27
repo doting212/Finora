@@ -1,80 +1,67 @@
 package com.yehor.finora.ui.analytics
 
-import com.yehor.finora.designsystem.icon.AppIcons
-import com.yehor.finora.designsystem.icon.IconSize
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.R
-import com.yehor.finora.domain.account.Account
+import com.yehor.finora.designsystem.component.button.RoundIconButton
+import com.yehor.finora.designsystem.component.list.RowControl
+import com.yehor.finora.designsystem.component.list.SelectableRow
+import com.yehor.finora.designsystem.component.sheet.DateRangeResult
+import com.yehor.finora.designsystem.component.sheet.FinoraSheet
+import com.yehor.finora.designsystem.component.sheet.RangeWheelsLogic
+import com.yehor.finora.designsystem.component.sheet.RangeWheelsSheet
+import com.yehor.finora.designsystem.component.sheet.SheetHeader
+import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.pressScale
+import com.yehor.finora.designsystem.theme.AmountStyle
+import com.yehor.finora.designsystem.theme.PillShape
+import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.domain.analytics.Cell
 import com.yehor.finora.domain.analytics.CurrencyScope
 import com.yehor.finora.domain.analytics.Delta
 import com.yehor.finora.domain.analytics.PeriodKind
 import com.yehor.finora.domain.analytics.PeriodState
 import com.yehor.finora.domain.analytics.ResolvedPeriod
-import com.yehor.finora.domain.analytics.Share
 import com.yehor.finora.domain.money.Estimate
 import com.yehor.finora.ui.accounts.NotIncludedLine
 import com.yehor.finora.ui.accounts.formatDate
-import com.yehor.finora.ui.common.ColorPalette
-import com.yehor.finora.ui.common.DateRangePickerDialog
-import com.yehor.finora.ui.common.IconBadge
 import com.yehor.finora.ui.common.compactRangeLabel
-import com.yehor.finora.designsystem.theme.finance
+import com.yehor.finora.ui.common.dateRange
+import com.yehor.finora.ui.common.unbreakable
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
-import com.yehor.finora.designsystem.theme.AmountStyle
-import com.yehor.finora.designsystem.theme.PillShape
-import com.yehor.finora.designsystem.theme.hairline
 
 // ---- Text helpers ----
 
@@ -88,9 +75,6 @@ fun signedText(estimate: Estimate): String {
     }
     return "$sign${value.abs().toPlainString()} ${estimate.currency.symbol}"
 }
-
-/** "12.4%" from permille. */
-fun formatPermille(share: Share): String = "${share.permille / 10}.${share.permille % 10}%"
 
 /** The amount of a cell, "Unavailable" when it cannot be shown (R5, R13), "—" when there is nothing. */
 @Composable
@@ -121,9 +105,9 @@ fun rangeLabel(period: ResolvedPeriod): String {
     val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
     val from = period.fromDate.format(formatter)
     return if (period.fromDate == period.toDateInclusive) {
-        from
+        from.unbreakable()
     } else {
-        stringResource(R.string.analytics_range, from, period.toDateInclusive.format(formatter))
+        dateRange(from, period.toDateInclusive.format(formatter))
     }
 }
 
@@ -138,7 +122,12 @@ fun periodTitle(state: PeriodState, period: ResolvedPeriod): String {
     return when (state.kind) {
         PeriodKind.TODAY ->
             if (state.offset == 0) stringResource(R.string.period_today) else from.format(full)
-        PeriodKind.WEEK -> "${from.format(dayMonth)} – ${to.format(if (to.year == LocalDate.now().year) dayMonth else full)}"
+                .unbreakable()
+
+        PeriodKind.WEEK -> dateRange(
+            from.format(dayMonth),
+            to.format(if (to.year == LocalDate.now().year) dayMonth else full)
+        )
         PeriodKind.MONTH -> monthYearName(from, locale)
         PeriodKind.YEAR -> from.year.toString()
         PeriodKind.CUSTOM -> compactRangeLabel(from, to, locale)
@@ -148,7 +137,7 @@ fun periodTitle(state: PeriodState, period: ResolvedPeriod): String {
 // ---- Amount ----
 
 @Composable
-fun AmountText(
+fun CellAmount(
     cell: Cell?,
     modifier: Modifier = Modifier,
     style: androidx.compose.ui.text.TextStyle = AmountStyle,
@@ -164,7 +153,9 @@ fun AmountText(
                 AppIcons.Warning,
                 contentDescription = stringResource(R.string.analytics_partial_warning),
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(start = 4.dp).size(16.dp),
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .size(16.dp),
             )
         }
     }
@@ -189,7 +180,6 @@ fun netColor(cell: Cell?): Color {
  * A pill with the current period ("November 2026"). With [arrows] the pill also steps to the
  * previous/next period. Tapping the label opens a sheet with Today / Week / Month / Year / Custom.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeriodSelector(
     state: PeriodState,
@@ -204,22 +194,27 @@ fun PeriodSelector(
     var showSheet by rememberSaveable { mutableStateOf(false) }
     var showPicker by rememberSaveable { mutableStateOf(false) }
 
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier.heightIn(min = 44.dp),
-        shape = CircleShape,
+        shape = PillShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (arrows) {
-                IconButton(onClick = { onShift(-1) }, modifier = Modifier.size(48.dp)) {
-                    Icon(AppIcons.Previous, contentDescription = stringResource(R.string.analytics_period_previous))
-                }
+                RoundIconButton(AppIcons.Previous, stringResource(R.string.analytics_period_previous), { onShift(-1) })
             }
             Row(
                 Modifier
                     .weight(1f, fill = arrows)
                     .heightIn(min = 44.dp)
-                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.period_sheet_title)) { showSheet = true }
+                    .pressScale(interaction)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.period_sheet_title)
+                    ) { showSheet = true }
                     .padding(start = if (arrows) 0.dp else 16.dp, end = if (arrows) 0.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
@@ -227,44 +222,40 @@ fun PeriodSelector(
                 Text(
                     periodTitle(state, period),
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(AppIcons.Dropdown, contentDescription = null, modifier = Modifier.size(IconSize.Medium))
             }
             if (arrows) {
-                IconButton(onClick = { onShift(1) }, enabled = canShiftForward, modifier = Modifier.size(48.dp)) {
-                    Icon(AppIcons.Next, contentDescription = stringResource(R.string.analytics_period_next))
-                }
+                RoundIconButton(
+                    AppIcons.Next,
+                    stringResource(R.string.analytics_period_next),
+                    { onShift(1) },
+                    enabled = canShiftForward,
+                )
             }
         }
     }
 
     if (showSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { showSheet = false }, sheetState = sheetState) {
-            Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-                Text(
-                    stringResource(R.string.period_sheet_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                )
+        FinoraSheet(onDismiss = { showSheet = false }) {
+            SheetHeader(stringResource(R.string.period_sheet_title))
+            Column(Modifier.padding(bottom = 8.dp)) {
                 PeriodKind.entries.forEach { kind ->
                     val selected = state.kind == kind
-                    ListItem(
-                        modifier = Modifier.clickable(role = Role.RadioButton) {
+                    SelectableRow(
+                        title = stringResource(kind.sheetLabelRes()),
+                        selected = selected,
+                        onClick = {
                             showSheet = false
                             if (kind == PeriodKind.CUSTOM) showPicker = true else onSelect(kind)
                         },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = { RadioButton(selected = selected, onClick = null) },
-                        headlineContent = { Text(stringResource(kind.sheetLabelRes())) },
-                        supportingContent = if (selected) {
-                            { Text(rangeLabel(period), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        } else {
-                            null
-                        },
+                        control = RowControl.Radio,
+                        controlAtStart = true,
+                        subtitle = if (selected) rangeLabel(period) else null,
                     )
                 }
             }
@@ -272,18 +263,27 @@ fun PeriodSelector(
     }
 
     if (showPicker) {
-        DateRangePickerDialog(
-            initialStart = period.fromDate,
-            initialEnd = period.toDateInclusive,
+        val today = remember { LocalDate.now() }
+        RangeWheelsSheet(
+            initial = periodRangeInitial(state, period, today),
+            today = today,
+            earliest = null,
+            quickOptions = emptyList(),
+            onConfirm = { result ->
+                showPicker = false
+                // This screen keeps a single custom period, so whole months become their days.
+                val days = when (result) {
+                    is DateRangeResult.Months -> RangeWheelsLogic.toDays(result, today)
+                    is DateRangeResult.Days -> result
+                }
+                onCustom(days.start, days.end)
+            },
             // Cancelling goes back to the period list, like in the Transactions date sheet.
             onDismiss = {
                 showPicker = false
                 showSheet = true
             },
-            onConfirm = { start, end ->
-                showPicker = false
-                onCustom(start, end)
-            },
+            showExactDates = true,
         )
     }
 }
@@ -294,128 +294,6 @@ private fun PeriodKind.sheetLabelRes(): Int = when (this) {
     PeriodKind.MONTH -> R.string.period_this_month
     PeriodKind.YEAR -> R.string.period_this_year
     PeriodKind.CUSTOM -> R.string.period_custom_range
-}
-
-/** A compact pill with the selected accounts' icons; tapping it opens a multi-select sheet. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AccountSelector(
-    accounts: List<Account>,
-    selectedAccountIds: Set<Long>,
-    onToggleAccount: (Long) -> Unit,
-    onClearSelection: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (accounts.isEmpty()) return
-    var showSheet by rememberSaveable { mutableStateOf(false) }
-    val selected = accounts.filter { it.id in selectedAccountIds }
-
-    val label = when {
-        selected.isEmpty() -> stringResource(R.string.filter_all_accounts)
-        selected.size == 1 -> selected.single().name
-        else -> pluralStringResource(R.plurals.analytics_accounts_selected, selected.size, selected.size)
-    }
-
-    // Obsidian chip: quiet pill with a hairline; with a selection it takes the mint tint of an active filter.
-    val scheme = MaterialTheme.colorScheme
-    val active = selected.isNotEmpty()
-    Box(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(PillShape)
-            .clickable(role = Role.Button) { showSheet = true },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier
-                .background(if (active) scheme.primary.copy(alpha = 0.12f) else scheme.surfaceContainerHigh, PillShape)
-                .border(
-                    if (active) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.4f)) else hairline(MaterialTheme.finance.isDark),
-                    PillShape,
-                )
-                .heightIn(min = 36.dp)
-                .padding(start = 10.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val content = if (active) scheme.primary else scheme.onSurface
-            if (selected.isEmpty()) {
-                Icon(AppIcons.Account, contentDescription = null, tint = content, modifier = Modifier.size(IconSize.Small))
-            } else {
-                StackedBadges(selected)
-            }
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                color = content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).widthIn(max = 104.dp),
-            )
-            Icon(AppIcons.Dropdown, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(IconSize.Medium))
-        }
-    }
-
-    if (showSheet) {
-        ModalBottomSheet(onDismissRequest = { showSheet = false }) {
-            Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.filter_accounts),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { showSheet = false }) { Text(stringResource(R.string.selector_done)) }
-                }
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    ListItem(
-                        modifier = Modifier.clickable(role = Role.Checkbox, onClick = onClearSelection),
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.Account, contentDescription = null)
-                            }
-                        },
-                        headlineContent = { Text(stringResource(R.string.filter_all_accounts_selected)) },
-                        trailingContent = { Checkbox(checked = selectedAccountIds.isEmpty(), onCheckedChange = null) },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    accounts.forEach { account ->
-                        ListItem(
-                            modifier = Modifier.clickable(role = Role.Checkbox) { onToggleAccount(account.id) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            leadingContent = { IconBadge(account.icon, account.color, ColorPalette.ACCOUNT_DEFAULT, size = 36) },
-                            headlineContent = { Text(account.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = {
-                                Text(account.currency.code, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            },
-                            trailingContent = { Checkbox(checked = account.id in selectedAccountIds, onCheckedChange = null) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Up to three overlapping account badges. */
-@Composable
-private fun StackedBadges(accounts: List<Account>) {
-    val shown = accounts.take(3)
-    Box(Modifier.size(width = (22 + (shown.size - 1) * 12).dp, height = 22.dp)) {
-        shown.forEachIndexed { index, account ->
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surfaceContainerHigh),
-                modifier = Modifier.offset(x = (index * 12).dp),
-            ) {
-                IconBadge(account.icon, account.color, ColorPalette.ACCOUNT_DEFAULT, size = 22)
-            }
-        }
-    }
 }
 
 /** R5, R6, R9 and the native-scope note. */

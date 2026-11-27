@@ -1,15 +1,13 @@
 package com.yehor.finora.ui.common
 
 
-import com.yehor.finora.designsystem.icon.AppIcons
-import com.yehor.finora.designsystem.icon.IconCatalog
-import com.yehor.finora.designsystem.icon.IconGroup
-import com.yehor.finora.designsystem.icon.IconKeys
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,25 +48,27 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yehor.finora.designsystem.component.input.SearchField
+import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.R
-import com.yehor.finora.ui.operations.FilterSearchField
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
+import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.icon.IconCatalog
+import com.yehor.finora.designsystem.icon.IconGroup
+import com.yehor.finora.designsystem.icon.IconKeys
+import com.yehor.finora.designsystem.motion.pressScale
+import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.PreviewTheme
-import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.designsystem.theme.finance
+import com.yehor.finora.designsystem.theme.hairline
 
 /** A round colored badge with an icon, used for accounts and categories. */
 @Composable
 fun IconBadge(icon: String?, color: Long?, fallbackColor: Long, modifier: Modifier = Modifier, size: Int = 40) {
     val tint = MaterialTheme.finance.accent(ColorPalette.resolve(color, fallbackColor))
-    Box(
-        modifier.size(size.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(IconCatalog.get(icon), contentDescription = null, tint = tint, modifier = Modifier.size((size * 0.55f).dp))
-    }
+    RoundIcon(IconCatalog.get(icon), tint, modifier, size.dp, container = tint.copy(alpha = 0.18f))
 }
 
 @StringRes
@@ -129,10 +129,12 @@ internal fun IconPickerRow(
     modifier: Modifier = Modifier,
 ) {
     val clickLabel = stringResource(R.string.picker_icon_choose)
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
+            .pressScale(interaction)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -182,9 +184,9 @@ internal fun IconPickerSheetContent(
         }
     }
     Column(modifier.fillMaxWidth()) {
-        FilterSearchField(
-            value = query,
-            onValueChange = { query = it },
+        SearchField(
+            query = query,
+            onQueryChange = { query = it },
             placeholder = stringResource(R.string.picker_icon_search),
             modifier = Modifier.padding(bottom = 8.dp),
         )
@@ -207,7 +209,9 @@ internal fun IconPickerSheetContent(
                 item(key = "header-${group.id}", span = { GridItemSpan(maxLineSpan) }) {
                     SectionHeader(
                         stringResource(groupLabel(group.id)),
-                        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .semantics { heading() },
                     )
                 }
                 items(group.keys, key = { "${group.id}-$it" }) { key ->
@@ -221,6 +225,7 @@ internal fun IconPickerSheetContent(
 @Composable
 private fun IconOption(key: String, label: String, isSelected: Boolean, tint: Color, onSelect: (String) -> Unit) {
     val description = stringResource(R.string.picker_icon_item, label)
+    val interaction = remember { MutableInteractionSource() }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
             shape = CircleShape,
@@ -228,8 +233,10 @@ private fun IconOption(key: String, label: String, isSelected: Boolean, tint: Co
             border = if (isSelected) BorderStroke(2.dp, tint) else hairline(MaterialTheme.finance.isDark),
             modifier = Modifier
                 .size(48.dp)
+                .pressScale(interaction)
+                .clip(CircleShape)
                 .semantics { contentDescription = description; this.selected = isSelected }
-                .clickable(role = Role.RadioButton) { onSelect(key) },
+                .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) { onSelect(key) },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -264,10 +271,21 @@ fun ColorPicker(
                     .padding(4.dp)
                     .clip(CircleShape)
                     .background(Color(argb))
-                    .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                    .then(
+                        if (isSelected) Modifier.border(
+                            2.dp,
+                            MaterialTheme.colorScheme.onSurface,
+                            CircleShape
+                        ) else Modifier
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (isSelected) Icon(AppIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(4.dp))
+                if (isSelected) Icon(
+                    AppIcons.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.finance.inkOn(Color(argb)),
+                    modifier = Modifier.padding(4.dp)
+                )
             }
         }
     }
@@ -314,7 +332,9 @@ private fun IconSheetPreview(dark: Boolean) {
                 color = 0xFFEA6A0CL,
                 fallbackColor = ColorPalette.ACCOUNT_DEFAULT,
                 onSelect = {},
-                modifier = Modifier.fillMaxHeight().padding(horizontal = 20.dp),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(horizontal = FinoraSpacing.screen),
             )
         }
     }
