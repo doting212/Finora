@@ -31,6 +31,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionsResetTest {
@@ -48,8 +49,25 @@ class TransactionsResetTest {
         }
         val transactions = mockk<TransactionRepository>(relaxed = true) {
             every { observeSummary(any()) } returns flowOf(emptyList())
+            every { observeFirstDate() } returns flowOf(LocalDate.of(2022, 2, 1))
         }
         return TransactionsViewModel(TransactionFilter(), transactions, accounts, categories, tags, rates, settings)
+    }
+
+    @Test
+    fun stateCarriesFirstDate() = runTest {
+        val vm = newViewModel()
+        vm.state.launchIn(backgroundScope)
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2022, 2, 1), vm.state.value.firstDate)
+    }
+
+    @Test
+    fun stateCarriesDisplayCurrency() = runTest {
+        val vm = newViewModel()
+        vm.state.launchIn(backgroundScope)
+        advanceUntilIdle()
+        assertEquals(CurrencyRegistry.get("USD"), vm.state.value.displayCurrency)
     }
 
     private val income = TransactionFilter(types = setOf(OperationType.INCOME))

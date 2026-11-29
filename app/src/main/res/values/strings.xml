@@ -6,6 +6,8 @@
     <string name="nav_accounts">Accounts</string>
     <string name="nav_statistics">Statistics</string>
     <string name="nav_more">More</string>
+    <string name="nav_quick_add_expense">Add expense</string>
+    <string name="nav_quick_search">Search transactions</string>
 
     <string name="more_categories">Categories</string>
     <string name="more_tags">Tags</string>
@@ -43,6 +45,8 @@
     <string name="settings_display_currency_automatic_value">%1$s · automatic</string>
     <string name="settings_display_currency_help">Used for totals and converted estimates across your accounts. Amounts in their own currency are never changed.</string>
     <string name="settings_currency_no_results">No currencies found</string>
+    <string name="currency_picker_recent">Recent</string>
+    <string name="currency_picker_all">All</string>
     <string name="settings_data_title">Backup &amp; restore</string>
     <string name="settings_app_version">App version</string>
 
@@ -210,6 +214,9 @@
     <string name="account_detail_this_month">%1$s this month</string>
     <string name="accounts_add">Add account</string>
     <string name="accounts_add_transfer">Add transfer</string>
+    <string name="accounts_reorder">Reorder accounts</string>
+    <string name="reorder_move_up">Move up</string>
+    <string name="reorder_move_down">Move down</string>
     <string name="accounts_empty_title">No accounts yet</string>
     <string name="accounts_empty_body">Add your first account to start tracking your money.</string>
     <string name="accounts_archived_section">Archived (%1$d)</string>
@@ -286,6 +293,7 @@
     <string name="categories_tab_income">Income</string>
     <string name="categories_tab_transfer">Transfer</string>
     <string name="categories_add">Add category</string>
+    <string name="categories_reorder">Reorder categories</string>
     <string name="categories_empty">No categories of this type yet.</string>
     <string name="category_add_subcategory">Add subcategory</string>
     <string name="category_form_new_title">New category</string>
@@ -453,7 +461,7 @@
     <string name="filter_amount">Amount range</string>
     <string name="filter_amount_min">Min</string>
     <string name="filter_amount_max">Max</string>
-    <string name="filter_amount_disabled_hint">Select accounts that share one currency to filter or sort by amount.</string>
+    <string name="filter_amount_disabled_hint">Select accounts that share one currency to filter by amount.</string>
     <string name="filter_apply">Apply filters</string>
     <string name="filter_reset">Reset</string>
     <string name="sort_title">Sort by</string>
@@ -461,6 +469,7 @@
     <string name="sort_date_asc">Oldest first</string>
     <string name="sort_amount_desc">Amount (high to low)</string>
     <string name="sort_amount_asc">Amount (low to high)</string>
+    <string name="sort_amount_converted">≈ in %1$s at current rates</string>
 
     <string name="filter_clear_all">Clear all</string>
     <string name="filter_clear_date">Clear</string>
@@ -827,15 +836,17 @@
     <string name="stats_account_expense">Expenses</string>
     <string name="stats_accounts_empty">No accounts yet</string>
     <string name="stats_account_initial_balance">Initial balance</string>
-    <string name="stats_account_transfers_in">Incoming transfers</string>
-    <string name="stats_account_transfers_out">Outgoing transfers</string>
+    <string name="stats_account_transfers_in">Transfers in</string>
+    <string name="stats_account_transfers_out">Transfers out</string>
     <string name="stats_account_archived">This account is archived</string>
     <string name="stats_account_balance_now">Balance now</string>
     <string name="stats_account_balance_on">Balance on %1$s</string>
     <string name="stats_account_how_changed">How it changed</string>
     <string name="stats_account_balance_section">Balance</string>
     <string name="stats_account_opened">%1$s · opened %2$s with %3$s</string>
-    <string name="stats_account_no_initial">%1$s · no initial balance</string>
+    <string name="stats_account_period_start">Start of the period</string>
+    <string name="stats_account_sheet_title">%1$s · %2$s</string>
+    <string name="stats_account_show_categories">Show categories</string>
     <string name="stats_account_chart_summary">Balance from %1$s to %2$s</string>
     <string name="action_statistics">Statistics</string>
     <string name="action_analyze">Analyze</string>
@@ -925,8 +936,13 @@
     <string name="csv_export_loading">Loading…</string>
     <string name="csv_export_tags_all">Must have all</string>
     <string name="csv_export_in_file">In the file</string>
-    <string name="csv_export_no_initial">without initial balances</string>
+    <string name="csv_export_no_initial">without starting balances</string>
     <string name="csv_export_remove">Remove %1$s</string>
+    <string name="csv_export_details_open">Show file details</string>
+    <string name="csv_export_details_count">Transactions</string>
+    <string name="csv_export_details_currencies">Currencies</string>
+    <string name="csv_export_details_initial">Starting balances</string>
+    <string name="csv_export_details_initial_value">Starting balances of accounts aren\'t in the file</string>
     <plurals name="csv_export_rows">
         <item quantity="one">%d transaction</item>
         <item quantity="other">%d transactions</item>
@@ -942,6 +958,7 @@
     <string name="transactions_export_csv">Export as CSV</string>
     <!-- Obsidian shared components -->
     <string name="fab_add">Add</string>
+    <string name="fab_repeat_last">Repeat last transaction</string>
     <string name="range_title">Choose range</string>
     <string name="range_from">From</string>
     <string name="range_to">To</string>

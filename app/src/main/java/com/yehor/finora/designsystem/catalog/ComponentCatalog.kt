@@ -30,9 +30,6 @@ import com.yehor.finora.designsystem.chart.DonutChart
 import com.yehor.finora.designsystem.chart.DonutSlice
 import com.yehor.finora.designsystem.chart.SplitBar
 import com.yehor.finora.designsystem.chart.TrendBars
-import com.yehor.finora.designsystem.chart.WaterfallChart
-import com.yehor.finora.designsystem.chart.WaterfallKind
-import com.yehor.finora.designsystem.chart.WaterfallStep
 import com.yehor.finora.designsystem.chart.WaveChart
 import com.yehor.finora.designsystem.component.button.PrimaryButton
 import com.yehor.finora.designsystem.component.button.RoundIconButton
@@ -48,6 +45,8 @@ import com.yehor.finora.designsystem.component.input.SmallPill
 import com.yehor.finora.designsystem.component.input.TimeWheel
 import com.yehor.finora.designsystem.component.input.Wheel
 import com.yehor.finora.designsystem.component.input.WheelGroup
+import com.yehor.finora.designsystem.component.list.DetailRow
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
 import com.yehor.finora.designsystem.component.list.RoundIcon
@@ -224,26 +223,6 @@ private fun ChartsSection(modifier: Modifier = Modifier) {
             description = "Monthly spending",
             onBarClick = {},
         )
-        ChartCaption("WaterfallChart")
-        WaterfallChart(
-            listOf(
-                WaterfallStep("Start", "218,70", 21870L, WaterfallKind.TOTAL, scheme.surfaceContainerHighest, scheme.onSurface),
-                WaterfallStep("Income", "+184,00", 18400L, WaterfallKind.DELTA, finance.income, finance.income),
-                WaterfallStep("Transfers in", "+20,00", 2000L, WaterfallKind.DELTA, scheme.outline, scheme.onSurfaceVariant),
-                WaterfallStep("Expenses", "-149,59", -14959L, WaterfallKind.DELTA, finance.expense, finance.expense),
-                WaterfallStep("Transfers out", "-30,00", -3000L, WaterfallKind.DELTA, scheme.outlineVariant, scheme.onSurfaceVariant),
-                WaterfallStep("End", "243,11", 24311L, WaterfallKind.TOTAL, scheme.primary, scheme.onSurface, emphasized = true, onClick = {}),
-            ),
-        )
-        ChartCaption("WaterfallChart, crossing zero")
-        WaterfallChart(
-            listOf(
-                WaterfallStep("Start", "-5,00", -500L, WaterfallKind.TOTAL, scheme.surfaceContainerHighest, finance.negative),
-                WaterfallStep("Income", "+10,00", 1000L, WaterfallKind.DELTA, finance.income, finance.income),
-                WaterfallStep("Expenses", "-2,00", -200L, WaterfallKind.DELTA, finance.expense, finance.expense),
-                WaterfallStep("End", "3,00", 300L, WaterfallKind.TOTAL, scheme.primary, scheme.onSurface, emphasized = true),
-            ),
-        )
     }
 }
 
@@ -386,6 +365,23 @@ private fun ListSection(modifier: Modifier = Modifier) {
                 subtitle = null,
                 trailing = {},
                 onClick = {},
+            )
+        }
+        GroupedCard {
+            DetailRow(
+                AppIcons.Calendar,
+                "Period",
+                "31 Jul 2023 – 21 Nov 2026",
+                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                iconSize = 36.dp,
+            )
+            FinoraDivider(start = 62.dp, end = 14.dp)
+            DetailRow(
+                AppIcons.Currency,
+                "Currencies",
+                "EUR, GBP, PLN, UAH, USD, CHF, CZK, JPY: a long value wraps instead of being cut",
+                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                iconSize = 36.dp,
             )
         }
     }

@@ -13,12 +13,15 @@ import com.yehor.finora.domain.account.OpeningDatePolicy
 import com.yehor.finora.domain.account.PickableAccount
 import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.money.CurrencyRegistry
+import com.yehor.finora.domain.money.CurrencyUsage
 import com.yehor.finora.domain.money.Money
 import com.yehor.finora.domain.money.MoneyOverflowException
 import com.yehor.finora.di.ApplicationScope
 import com.yehor.finora.di.SHARED_FLOW_STOP_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
@@ -39,7 +42,7 @@ import javax.inject.Singleton
 class AccountRepository @Inject constructor(
     private val db: FinoraDatabase,
     private val operationRepo: OperationRepository,
-    @ApplicationScope appScope: CoroutineScope,
+    @ApplicationScope private val appScope: CoroutineScope,
 ) {
 
     private fun AccountEntity.toDomain(): Account = Account(
@@ -61,7 +64,7 @@ class AccountRepository @Inject constructor(
 
     fun observeAll(): Flow<List<AccountWithBalance>> = all
 
-    /** One-shot read straight from the DAO (no shared replay, so never stale). Ordered by id. */
+    /** One-shot read straight from the DAO (no shared replay, so never stale). In the user's order (position, then id). */
     suspend fun getAccounts(): List<Account> =
         db.accountDao().observeAll().first().map { it.toDomain() }
 
@@ -103,6 +106,12 @@ class AccountRepository @Inject constructor(
             }
         }
     }
+
+    /** Currencies of existing accounts with the time each was last used, newest first. */
+    fun observeCurrencyUsage(): Flow<List<CurrencyUsage>> =
+        db.accountDao().observeCurrencyUsage()
+            .map { rows -> rows.map { CurrencyUsage(it.currencyCode, it.lastUsed) } }
+            .distinctUntilChanged()
 
     fun observePickable(originalAccountId: Long?): Flow<List<PickableAccount>> {
         val targetId = originalAccountId ?: -1L
@@ -178,6 +187,7 @@ class AccountRepository @Inject constructor(
                 description = description,
                 status = AccountStatus.ACTIVE,
                 createdAt = now,
+                position = db.accountDao().nextPosition(),
             ),
         )
         if (openingMinor != null && openingMinor != 0L) {
@@ -222,6 +232,10 @@ class AccountRepository @Inject constructor(
     suspend fun nonOpeningEntryCount(id: Long): Int = db.accountDao().nonOpeningEntryCount(id)
 
     suspend fun scheduleCount(id: Long): Int = db.recurringDao().scheduleCountForAccount(id)
+
+    /** Saves the user's order of the active accounts in the application scope, so leaving the screen cannot cancel it. */
+    fun saveOrder(activeIds: List<Long>): Job =
+        appScope.launch { db.accountDao().updatePositions(activeIds) }
 
     suspend fun setArchived(id: Long, archived: Boolean) {
         val status = if (archived) AccountStatus.ARCHIVED else AccountStatus.ACTIVE

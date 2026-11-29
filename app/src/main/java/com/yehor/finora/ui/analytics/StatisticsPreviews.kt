@@ -87,8 +87,7 @@ private fun StatisticsPreview(dark: Boolean, state: PeriodState) {
                 canShiftForward = false,
                 onSelect = {},
                 onShift = {},
-                onMonths = { _, _ -> },
-                onCustom = { _, _ -> },
+                onOpenPicker = {},
             )
             StatsHero(
                 measure = Measure.EXPENSE,

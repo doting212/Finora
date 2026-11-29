@@ -20,6 +20,7 @@ import com.yehor.finora.domain.operation.DayGroup
 import com.yehor.finora.domain.operation.DayGrouping
 import com.yehor.finora.domain.operation.FilterScope
 import com.yehor.finora.domain.operation.NormalizedFilter
+import com.yehor.finora.domain.operation.RepeatSource
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.domain.operation.TransactionSort
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -52,6 +54,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** A row of the history list: a day header or a transaction. */
@@ -70,8 +73,10 @@ sealed interface TransactionListRow {
 data class TransactionsUiState(
     val filter: TransactionFilter = TransactionFilter(),
     val sort: TransactionSort = TransactionSort.DATE_DESC,
-    /** The single currency in scope, or null when amount filter and amount sort are unavailable. */
+    /** The single currency in scope, or null when the amount filter is unavailable. */
     val scopeCurrency: Currency? = null,
+    /** The resolved display currency, which a mixed-currency amount sort converts to. */
+    val displayCurrency: Currency? = null,
     val summary: List<CurrencySummary> = emptyList(),
     /** Converted line, only for a summary that spans several currencies. */
     val convertedSummary: ConvertedSummary? = null,
@@ -80,6 +85,8 @@ data class TransactionsUiState(
     val tags: List<Tag> = emptyList(),
     /** Tag id to the number of transactions that carry it. */
     val tagUsage: Map<Long, Int> = emptyMap(),
+    /** Date of the first transaction, the earliest year the date filter wheels offer. Null without data. */
+    val firstDate: LocalDate? = null,
 )
 
 /** The list controls before a re-tap reset. [searchText] is the field as typed, which may be ahead of [filter]. */
@@ -149,27 +156,33 @@ class TransactionsViewModel @AssistedInject constructor(
             if (filter.isActive) transactionRepository.observeSummary(filter) else flowOf(emptyList())
         }
 
-    private val summaryWithConversion: Flow<Pair<List<CurrencySummary>, ConvertedSummary?>> = combine(
+    private val summaryWithConversion: Flow<Triple<List<CurrencySummary>, ConvertedSummary?, Currency>> = combine(
         summary,
         rateRepository.observeTable(),
         settingsRepository.displayCurrency,
     ) { s, table, display ->
-        s to SummaryConversion.build(s, display.currency, table, System.currentTimeMillis())
+        Triple(s, SummaryConversion.build(s, display.currency, table, System.currentTimeMillis()), display.currency)
     }
 
+    /** The newest repeatable operation, or null with no transactions; a long press on the add button repeats it. */
+    val lastRepeatable: StateFlow<RepeatSource?> = transactionRepository.observeLastRepeatable()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     val state: StateFlow<TransactionsUiState> = combine(
-        normalized, summaryWithConversion, accounts, categories, tagsWithUsage,
-    ) { n, s, a, c, tu ->
+        normalized, combine(summaryWithConversion, transactionRepository.observeFirstDate(), ::Pair), accounts, categories, tagsWithUsage,
+    ) { n, (s, firstDate), a, c, tu ->
         TransactionsUiState(
             filter = n.filter,
             sort = n.sort,
             scopeCurrency = n.scopeCurrency,
             summary = s.first,
             convertedSummary = s.second,
+            displayCurrency = s.third,
             accounts = a,
             categories = c,
             tags = tu.map { it.tag },
             tagUsage = tu.associate { it.tag.id to it.usageCount },
+            firstDate = firstDate,
         )
     }.stateIn(viewModelScope, TabSharing, TransactionsUiState(filter = initialFilter))
 

@@ -33,6 +33,7 @@ import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.domain.operation.TransactionKind
 import com.yehor.finora.domain.tag.Tag
 import com.yehor.finora.domain.tag.TagNameRules
+import com.yehor.finora.domain.tag.TagSuggestions
 import com.yehor.finora.ui.navigation.EditorArgs
 import com.yehor.finora.ui.navigation.KeyedFactory
 import dagger.assisted.Assisted
@@ -106,6 +107,22 @@ data class TransactionEditUiState(
         get() = errors.isEmpty() && selectedAccountId != null
 }
 
+/**
+ * The form for a copy of [item] (Duplicate and "repeat last"): kind, amount, account, category, tags and
+ * description. An archived account is not carried over. Date and time stay as they are, so a fresh state means now.
+ */
+internal fun TransactionEditUiState.prefilledFrom(item: TransactionItem): TransactionEditUiState {
+    val entry = item.entries.first()
+    return copy(
+        kind = if (item.type == OperationType.INCOME) TransactionKind.INCOME else TransactionKind.EXPENSE,
+        amountText = Money(Math.abs(entry.money.amountMinor), entry.money.currency).toPlainString(),
+        selectedAccountId = entry.account.takeIf { it.status == AccountStatus.ACTIVE }?.id,
+        selectedCategoryId = item.category?.id,
+        description = item.description.orEmpty(),
+        selectedTagIds = item.tags.map { it.id }.toSet(),
+    )
+}
+
 @HiltViewModel(assistedFactory = TransactionEditViewModel.Factory::class)
 class TransactionEditViewModel @AssistedInject constructor(
     @Assisted args: EditorArgs,
@@ -144,9 +161,9 @@ class TransactionEditViewModel @AssistedInject constructor(
         _state,
         accountRepository.observeAll(),
         categoryRepository.observeAll(),
-        tagRepository.observeAllWithUsage(),
+        combine(tagRepository.observeAllWithUsage(), tagRepository.observeUsage(), ::Pair),
         settingsRepository.displayCurrency,
-    ) { current, accountsWithBalance, categories, tagsWithUsage, display ->
+    ) { current, accountsWithBalance, categories, (tagsWithUsage, usage), display ->
         val originalId = current.originalAccountId
         val pickable = accountsWithBalance.map { it.account }
             .filter { it.status == AccountStatus.ACTIVE || it.id == originalId }
@@ -154,7 +171,9 @@ class TransactionEditViewModel @AssistedInject constructor(
         val withAccounts = current.copy(
             accounts = pickable,
             categories = categories,
-            allTags = tagsWithUsage.map { it.tag },
+            allTags = TagSuggestions.rank(
+                tagsWithUsage.map { it.tag }, usage, current.selectedAccountId, current.selectedCategoryId, current.selectedTagIds,
+            ),
             displayCurrency = display.currency,
             balances = accountsWithBalance.mapNotNull { row ->
                 (row.balance as? Balance.Value)?.let { row.account.id to it.money }
@@ -225,18 +244,11 @@ class TransactionEditViewModel @AssistedInject constructor(
 
     private fun applySource(item: TransactionItem) {
         val entry = item.entries.first()
-        val kind = if (item.type == OperationType.INCOME) TransactionKind.INCOME else TransactionKind.EXPENSE
         val magnitude = Money(Math.abs(entry.money.amountMinor), entry.money.currency)
-        val common = _state.value.copy(
-            kind = kind,
-            amountText = magnitude.toPlainString(),
-            selectedCategoryId = item.category?.id,
-            description = item.description.orEmpty(),
-            selectedTagIds = item.tags.map { it.id }.toSet(),
-        )
+        val prefilled = _state.value.prefilledFrom(item)
         _state.value = if (operationId != null) {
             val split = TransactionDateTime.split(item.occurredAt, ZoneId.systemDefault())
-            common.copy(
+            prefilled.copy(
                 selectedAccountId = entry.account.id,
                 originalAccountId = entry.account.id,
                 originalCurrency = entry.account.currency,
@@ -248,7 +260,7 @@ class TransactionEditViewModel @AssistedInject constructor(
             )
         } else {
             // Duplicate: date and time default to now, and an archived account is not carried over.
-            common.copy(selectedAccountId = entry.account.takeIf { it.status == AccountStatus.ACTIVE }?.id)
+            prefilled
         }
     }
 

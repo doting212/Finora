@@ -12,6 +12,7 @@ import com.yehor.finora.data.repo.SettingsRepository
 import com.yehor.finora.domain.account.Balance
 import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.model.OperationType
+import com.yehor.finora.domain.money.CurrencyUsage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CoroutineScope
@@ -186,6 +187,70 @@ class AccountRepositoryTest {
         assertEquals(listOf(active), repo.observePickable(active).first().map { it.account.id })
     }
 
+    // ---- order ----
+
+    private suspend fun order() = repo.getAccounts().map { it.id }
+
+    @Test
+    fun listsFollowPositionThenId() = runBlocking {
+        val a = create(name = "a")
+        val b = create(name = "b")
+        val c = create(name = "c")
+        repo.saveOrder(listOf(c, a, b)).join()
+        val expected = listOf(c, a, b)
+        assertEquals(expected, order())
+        assertEquals(expected, repo.observePickable(null).first().map { it.account.id })
+        withTimeoutOrNull(5_000) {
+            repo.observeAll().first { list -> list.map { it.account.id } == expected }
+        }
+        assertEquals(expected, repo.observeAll().first().map { it.account.id })
+    }
+
+    @Test
+    fun newAccountGoesLast() = runBlocking {
+        val a = create(name = "a")
+        val b = create(name = "b")
+        repo.saveOrder(listOf(b, a)).join()
+        val c = create(name = "c")
+        assertEquals(listOf(b, a, c), order())
+        assertEquals(2, db.accountDao().getById(c)!!.position)
+    }
+
+    @Test
+    fun newAccountGoesLastAfterArchived() = runBlocking {
+        create(name = "a")
+        val b = create(name = "b")
+        repo.setArchived(b, true)
+        val c = create(name = "c")
+        assertEquals(2, db.accountDao().getById(c)!!.position)
+    }
+
+    @Test
+    fun updatePositionsSkipsArchivedAndUnknownIds() = runBlocking {
+        val a = create(name = "a")
+        val b = create(name = "b")
+        val c = create(name = "c")
+        repo.setArchived(b, true)
+        repo.saveOrder(listOf(c, b, 999L, a)).join()
+        assertEquals(1, db.accountDao().getById(b)!!.position)
+        assertEquals(0, db.accountDao().getById(c)!!.position)
+        assertEquals(3, db.accountDao().getById(a)!!.position)
+        assertEquals(listOf(c, b, a), order())
+    }
+
+    @Test
+    fun restoredAccountKeepsItsPosition() = runBlocking {
+        val a = create(name = "a")
+        val b = create(name = "b")
+        val c = create(name = "c")
+        repo.setArchived(b, true)
+        repo.saveOrder(listOf(c, a)).join()
+        repo.setArchived(b, false)
+        assertEquals(1, db.accountDao().getById(b)!!.position)
+        assertEquals(0, db.accountDao().getById(c)!!.position)
+        assertEquals(1, db.accountDao().getById(a)!!.position)
+    }
+
     // ---- balance query ----
 
     @Test
@@ -244,7 +309,7 @@ class AccountRepositoryTest {
             FROM account a
             LEFT JOIN ledger_entry e ON e.account_id = a.id
             GROUP BY a.id
-            ORDER BY a.id
+            ORDER BY a.position, a.id
             """.trimIndent(),
         ).use { c ->
             while (c.moveToNext()) plan += c.getString(c.getColumnIndexOrThrow("detail"))
@@ -292,6 +357,25 @@ class AccountRepositoryTest {
             .use { it.moveToFirst(); it.getInt(0) }
         assertEquals(1, opRows)
         assertTrue(violations().toString(), violations().isEmpty())
+    }
+
+    // ---- currency usage ----
+
+    @Test
+    fun currencyUsageUsesLatestEntryElseCreatedAt() = runBlocking {
+        // a: USD created at 100, expense at 500; b: EUR created at 300, no entries; c: USD created at 50, no entries.
+        // No opening balance is given, so create() writes no entry and the dates stay exactly as set.
+        val a = repo.create("a", "USD", "BANK", null, null, null, null, null, now = 100)
+        repo.create("b", "EUR", "BANK", null, null, null, null, null, now = 300)
+        repo.create("c", "USD", "BANK", null, null, null, null, null, now = 50)
+        ops.insertOperation(OperationType.EXPENSE, 500, listOf(EntryDraft(a, -10)), now = 500)
+        val usage = repo.observeCurrencyUsage().first()
+        assertEquals(listOf(CurrencyUsage("USD", 500), CurrencyUsage("EUR", 300)), usage)
+    }
+
+    @Test
+    fun currencyUsageEmptyWithoutAccounts() = runBlocking {
+        assertTrue(repo.observeCurrencyUsage().first().isEmpty())
     }
 
     // ---- display currency ----

@@ -29,6 +29,7 @@ import com.yehor.finora.domain.operation.TransferDraftValidator
 import com.yehor.finora.domain.operation.TransferItem
 import com.yehor.finora.domain.tag.Tag
 import com.yehor.finora.domain.tag.TagNameRules
+import com.yehor.finora.domain.tag.TagSuggestions
 import com.yehor.finora.ui.navigation.EditorArgs
 import com.yehor.finora.ui.navigation.KeyedFactory
 import dagger.assisted.Assisted
@@ -98,6 +99,21 @@ data class TransferEditUiState(
     val canSave: Boolean get() = errors.isEmpty()
 }
 
+/**
+ * The form for a copy of [item] (Duplicate and "repeat last"): both sides, amounts, category, tags and
+ * description. An archived account is not carried over. Date and time stay as they are, so a fresh state means now.
+ */
+internal fun TransferEditUiState.prefilledFrom(item: TransferItem): TransferEditUiState = copy(
+    sentText = item.sentMoney.toPlainString(),
+    receivedText = item.receivedMoney.toPlainString(),
+    sourceAccountId = item.sourceAccount.takeIf { it.status == AccountStatus.ACTIVE }?.id,
+    destAccountId = item.destAccount.takeIf { it.status == AccountStatus.ACTIVE }?.id,
+    selectedCategoryId = item.category?.id,
+    description = item.description.orEmpty(),
+    selectedTagIds = item.tags.map { it.id }.toSet(),
+    receivedLinked = TransferFormLogic.isLinked(item.sentMoney, item.receivedMoney),
+)
+
 @HiltViewModel(assistedFactory = TransferEditViewModel.Factory::class)
 class TransferEditViewModel @AssistedInject constructor(
     @Assisted args: EditorArgs,
@@ -125,9 +141,9 @@ class TransferEditViewModel @AssistedInject constructor(
         _state,
         accountRepository.observeAll(),
         categoryRepository.observeAll(),
-        tagRepository.observeAllWithUsage(),
+        combine(tagRepository.observeAllWithUsage(), tagRepository.observeUsage(), ::Pair),
         settingsRepository.displayCurrency,
-    ) { current, accountsWithBalance, categories, tagsWithUsage, display ->
+    ) { current, accountsWithBalance, categories, (tagsWithUsage, usage), display ->
         val accounts = accountsWithBalance.map { it.account }
         fun choices(originalId: Long?) = accounts
             .filter { it.status == AccountStatus.ACTIVE || it.id == originalId }
@@ -143,7 +159,9 @@ class TransferEditViewModel @AssistedInject constructor(
             sourceChoices = choices(current.originalSourceId),
             destChoices = choices(current.originalDestId),
             categories = categories,
-            allTags = tagsWithUsage.map { it.tag },
+            allTags = TagSuggestions.rank(
+                tagsWithUsage.map { it.tag }, usage, current.sourceAccountId, current.selectedCategoryId, current.selectedTagIds,
+            ),
             displayCurrency = display.currency,
             effectiveRate = TransferFormLogic.effectiveRate(current.sentText, current.receivedText, sourceCurrency, destCurrency),
             errors = TransferDraftValidator.validate(
@@ -209,17 +227,10 @@ class TransferEditViewModel @AssistedInject constructor(
     }
 
     private fun applySource(item: TransferItem) {
-        val common = _state.value.copy(
-            sentText = item.sentMoney.toPlainString(),
-            receivedText = item.receivedMoney.toPlainString(),
-            selectedCategoryId = item.category?.id,
-            description = item.description.orEmpty(),
-            selectedTagIds = item.tags.map { it.id }.toSet(),
-            receivedLinked = TransferFormLogic.isLinked(item.sentMoney, item.receivedMoney),
-        )
+        val prefilled = _state.value.prefilledFrom(item)
         _state.value = if (operationId != null) {
             val split = TransactionDateTime.split(item.occurredAt, ZoneId.systemDefault())
-            common.copy(
+            prefilled.copy(
                 sourceAccountId = item.sourceAccount.id,
                 destAccountId = item.destAccount.id,
                 originalSourceId = item.sourceAccount.id,
@@ -234,10 +245,7 @@ class TransferEditViewModel @AssistedInject constructor(
             )
         } else {
             // Duplicate: date and time default to now, and an archived account is not carried over.
-            common.copy(
-                sourceAccountId = item.sourceAccount.takeIf { it.status == AccountStatus.ACTIVE }?.id,
-                destAccountId = item.destAccount.takeIf { it.status == AccountStatus.ACTIVE }?.id,
-            )
+            prefilled
         }
     }
 

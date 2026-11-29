@@ -41,6 +41,7 @@ import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.domain.model.OperationType
+import com.yehor.finora.domain.money.Currency
 import com.yehor.finora.domain.money.Money
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionSort
@@ -66,8 +67,9 @@ internal fun TransactionSort.labelRes(): Int = when (this) {
     TransactionSort.AMOUNT_ASC -> R.string.sort_amount_asc
 }
 
-private fun TransactionSort.isAmount(): Boolean =
-    this == TransactionSort.AMOUNT_DESC || this == TransactionSort.AMOUNT_ASC
+/** The display currency named in the sort sheet's "at current rates" note, or null when the scope has one currency. */
+internal fun TransactionsUiState.amountSortNoteCurrency(): Currency? =
+    if (scopeCurrency == null) displayCurrency else null
 
 /** The filter dimensions that differ from "no filter", counting the search text. */
 internal fun TransactionFilter.activeCount(): Int = listOf(
@@ -83,7 +85,7 @@ internal fun TransactionFilter.activeCount(): Int = listOf(
 @Composable
 internal fun SortSheet(
     sort: TransactionSort,
-    amountAvailable: Boolean,
+    convertedTo: Currency?,
     onSelect: (TransactionSort) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -91,7 +93,6 @@ internal fun SortSheet(
         SheetHeader(stringResource(R.string.sort_title))
         GroupedCard(Modifier.fillMaxWidth()) {
             TransactionSort.entries.forEachIndexed { index, option ->
-                val enabled = amountAvailable || !option.isAmount()
                 if (index > 0) FinoraDivider(start = 14.dp, end = 14.dp)
                 SelectableRow(
                     title = stringResource(option.labelRes()),
@@ -102,8 +103,11 @@ internal fun SortSheet(
                     },
                     control = RowControl.Radio,
                     controlAtStart = true,
-                    enabled = enabled,
-                    disabledReason = stringResource(R.string.filter_amount_disabled_hint),
+                    subtitle = if (option.isAmount && convertedTo != null) {
+                        stringResource(R.string.sort_amount_converted, convertedTo.code)
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -355,6 +359,7 @@ internal fun filterRange(result: DateRangeResult): Pair<Long, Long> = when (resu
 @Composable
 internal fun DateFilterSheet(
     filter: TransactionFilter,
+    earliest: LocalDate?,
     onApply: (from: Long?, toExclusive: Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -396,7 +401,7 @@ internal fun DateFilterSheet(
         RangeWheelsSheet(
             initial = customRangeInitial(filter.from?.let { dateOf(it) }, filter.toExclusive?.let { dateOf(it - 1) }, today),
             today = today,
-            earliest = null,
+            earliest = earliest,
             quickOptions = emptyList(),
             onConfirm = { result ->
                 val (from, to) = filterRange(result)

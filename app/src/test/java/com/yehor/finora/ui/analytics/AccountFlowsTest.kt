@@ -1,6 +1,5 @@
 package com.yehor.finora.ui.analytics
 
-import com.yehor.finora.designsystem.chart.WaterfallKind
 import com.yehor.finora.domain.analytics.AccountFigures
 import com.yehor.finora.domain.analytics.Period
 import com.yehor.finora.domain.analytics.PeriodCalculator
@@ -12,10 +11,13 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
+import com.yehor.finora.domain.analytics.Measure
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
-class AccountWaterfallTest {
+class AccountFlowsTest {
     private val uah = CurrencyRegistry.get("UAH")
     private fun m(minor: Long) = Money(minor, uah)
     private val today = LocalDate.of(2026, 11, 27)
@@ -30,51 +32,62 @@ class AccountWaterfallTest {
     )
 
     @Test
-    fun stepsInOrder() {
-        val steps = accountSteps(figures())
+    fun rowsInOrderWithoutEnd() {
         assertEquals(
-            listOf(AccountFlow.START, AccountFlow.INCOME, AccountFlow.TRANSFERS_IN, AccountFlow.EXPENSES,
-                AccountFlow.TRANSFERS_OUT, AccountFlow.END),
-            steps.map { it.flow },
+            listOf(AccountFlow.START, AccountFlow.INCOME, AccountFlow.TRANSFERS_IN, AccountFlow.EXPENSES, AccountFlow.TRANSFERS_OUT),
+            accountFlowRows(figures()).map { it.flow },
         )
-        assertEquals(m(-14959_45), steps.first { it.flow == AccountFlow.EXPENSES }.money)
-        assertEquals(m(-3000_00), steps.first { it.flow == AccountFlow.TRANSFERS_OUT }.money)
-        assertEquals(WaterfallKind.TOTAL, steps.first().kind)
-        assertEquals(WaterfallKind.DELTA, steps[1].kind)
-        assertEquals(WaterfallKind.TOTAL, steps.last().kind)
     }
 
     @Test
-    fun initialOnlyWhenNonZero() {
-        val steps = accountSteps(figures(initial = 5000_00))
-        assertEquals(AccountFlow.INITIAL, steps[1].flow)
-        assertEquals(m(5000_00), steps[1].money)
+    fun signs() {
+        val rows = accountFlowRows(figures()).associateBy { it.flow }
+        assertEquals(m(21870_00), rows.getValue(AccountFlow.START).money)
+        assertEquals(m(18400_00), rows.getValue(AccountFlow.INCOME).money)
+        assertEquals(m(-14959_45), rows.getValue(AccountFlow.EXPENSES).money)
+        assertEquals(m(-3000_00), rows.getValue(AccountFlow.TRANSFERS_OUT).money)
     }
 
     @Test
-    fun zeroFlowsStillListed() {
-        val steps = accountSteps(figures(income = 0, tin = 0))
-        assertEquals(m(0), steps.first { it.flow == AccountFlow.INCOME }.money)
-        assertEquals(m(0), steps.first { it.flow == AccountFlow.TRANSFERS_IN }.money)
+    fun zeroFlowsDropped() {
+        val flows = accountFlowRows(figures(income = 0, tin = 0)).map { it.flow }
+        assertFalse(AccountFlow.INCOME in flows)
+        assertFalse(AccountFlow.TRANSFERS_IN in flows)
     }
 
     @Test
-    fun negativeStart() {
-        val s = accountSteps(figures(start = -500_00)).first()
-        assertEquals(m(-500_00), s.money)
-        assertEquals(WaterfallKind.TOTAL, s.kind)
+    fun nothingMovedKeepsStartOnly() {
+        val rows = accountFlowRows(figures(start = -500_00, income = 0, expense = 0, tin = 0, tout = 0, end = -500_00))
+        assertEquals(listOf(AccountFlow.START), rows.map { it.flow })
+        assertEquals(m(-500_00), rows.single().money)
     }
 
     @Test
-    fun typesPerStep() {
-        val byFlow = accountSteps(figures(initial = 1)).associate { it.flow to it.types }
+    fun initialRowOnlyWhenNonZero() {
+        val rows = accountFlowRows(figures(initial = 5000_00))
+        assertEquals(AccountFlow.INITIAL, rows[1].flow)
+        assertEquals(m(5000_00), rows[1].money)
+        assertFalse(AccountFlow.INITIAL in accountFlowRows(figures()).map { it.flow })
+    }
+
+    @Test
+    fun typesPerRow() {
+        val byFlow = accountFlowRows(figures(initial = 1)).associate { it.flow to it.types }
         assertEquals(setOf(OperationType.INCOME), byFlow[AccountFlow.INCOME])
         assertEquals(setOf(OperationType.EXPENSE), byFlow[AccountFlow.EXPENSES])
         assertEquals(setOf(OperationType.TRANSFER), byFlow[AccountFlow.TRANSFERS_IN])
         assertEquals(setOf(OperationType.TRANSFER), byFlow[AccountFlow.TRANSFERS_OUT])
-        for (f in listOf(AccountFlow.START, AccountFlow.INITIAL, AccountFlow.END)) {
+        for (f in listOf(AccountFlow.START, AccountFlow.INITIAL)) {
             assertEquals(emptySet<OperationType>(), byFlow[f])
         }
+    }
+
+    @Test
+    fun categoryMeasure() {
+        assertEquals(Measure.INCOME, AccountFlow.INCOME.categoryMeasure)
+        assertEquals(Measure.EXPENSE, AccountFlow.EXPENSES.categoryMeasure)
+        assertNull(AccountFlow.TRANSFERS_OUT.categoryMeasure)
+        assertNull(AccountFlow.START.categoryMeasure)
     }
 
     @Test

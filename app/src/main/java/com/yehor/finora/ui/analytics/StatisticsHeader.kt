@@ -1,9 +1,22 @@
 package com.yehor.finora.ui.analytics
 
+import android.view.ViewConfiguration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,16 +32,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -52,7 +72,9 @@ import com.yehor.finora.designsystem.component.sheet.FinoraSheet
 import com.yehor.finora.designsystem.component.sheet.RangeWheelsSheet
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.pressScale
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
@@ -65,6 +87,8 @@ import com.yehor.finora.domain.analytics.PeriodKind
 import com.yehor.finora.domain.analytics.PeriodState
 import com.yehor.finora.domain.analytics.ResolvedPeriod
 import com.yehor.finora.ui.common.AccountChecklist
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -132,11 +156,27 @@ internal fun StatsPeriodBlock(
     canShiftForward: Boolean,
     onSelect: (PeriodKind) -> Unit,
     onShift: (Int) -> Unit,
-    onMonths: (YearMonth, YearMonth) -> Unit,
-    onCustom: (LocalDate, LocalDate) -> Unit,
+    onOpenPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showRange by rememberSaveable { mutableStateOf(false) }
+    // The title the last arrow or swipe step left and its direction (-1, +1). Only a change from exactly that title
+    // slides; any other change (picker, segment, reset, restore) crossfades. Cleared once the title has changed.
+    var lastShift by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val name = stepperName(state, period, today)
+    LaunchedEffect(name) { lastShift = null }
+    val reduceMotion = rememberReduceMotion()
+    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val thresholdPx = with(LocalDensity.current) { PeriodSwipeThreshold.toPx() }
+    // The title's horizontal offset. Written synchronously by the drag so no queued write can land after the release
+    // and leave the title off-centre; only the settle back to 0 runs in a coroutine, cancelled by the next drag.
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val shift: (Int) -> Unit = { step ->
+        lastShift = name to step
+        onShift(step)
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SegmentedPill(
             options = listOf(
@@ -148,12 +188,47 @@ internal fun StatsPeriodBlock(
             onSelect = { onSelect(PeriodSegments[it]) },
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            RoundIconButton(AppIcons.Previous, stringResource(R.string.analytics_period_previous), { onShift(-1) })
+            RoundIconButton(AppIcons.Previous, stringResource(R.string.analytics_period_previous), { shift(-1) })
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .heightIn(min = 48.dp)
+                        // Outside the graphicsLayer, so the drag is measured in coordinates that do not follow the
+                        // finger. It also takes over from the tab swipe, which gives up once a child consumes a move.
+                        .draggable(
+                            orientation = Orientation.Horizontal,
+                            state = rememberDraggableState { delta -> dragPx += delta },
+                            onDragStarted = { settleJob?.cancel() },
+                            onDragStopped = { velocity ->
+                                val dragged = dragPx
+                                val step = periodSwipeStep(
+                                    dragPx = dragged,
+                                    velocityPx = velocity,
+                                    thresholdPx = thresholdPx,
+                                    minFlingVelocityPx = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat(),
+                                    canShiftForward = canShiftForward,
+                                )
+                                if (step != 0) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                    shift(step)
+                                    dragPx = 0f
+                                } else if (reduceMotion) {
+                                    dragPx = 0f
+                                } else {
+                                    settleJob = scope.launch {
+                                        animate(
+                                            dragged,
+                                            0f,
+                                            animationSpec = FinoraMotion.settle()
+                                        ) { value, _ ->
+                                            dragPx = value
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        .graphicsLayer { translationX = if (reduceMotion) 0f else dragPx }
                         .pressScale(interaction)
                         // 24dp corners equal the pill at one line but do not grow when the label wraps to two.
                         .clip(MaterialTheme.shapes.medium)
@@ -162,20 +237,36 @@ internal fun StatsPeriodBlock(
                             indication = LocalIndication.current,
                             role = Role.Button,
                             onClickLabel = stringResource(R.string.range_title)
-                        ) { showRange = true }
+                        ) { onOpenPicker() }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        stepperName(state, period, today),
-                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    AnimatedContent(
+                        targetState = name,
+                        transitionSpec = {
+                            val step = lastShift?.takeIf { it.first == initialState }?.second ?: 0
+                            if (step != 0 && !reduceMotion) {
+                                (slideInHorizontally(FinoraMotion.settle()) { step * it } + fadeIn(FinoraMotion.fade())) togetherWith
+                                    (slideOutHorizontally(FinoraMotion.settle()) { -step * it } + fadeOut(FinoraMotion.fade())) using
+                                    SizeTransform(clip = false) { _, _ -> FinoraMotion.settle() }
+                            } else {
+                                (fadeIn(FinoraMotion.reducedFade()) togetherWith fadeOut(FinoraMotion.reducedFade())) using
+                                    SizeTransform(clip = false) { _, _ -> snap() }
+                            }
+                        },
+                        label = "periodTitle",
                         modifier = Modifier.weight(1f, fill = false),
-                    )
+                    ) { title ->
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Icon(
                         AppIcons.Dropdown,
                         contentDescription = null,
@@ -187,35 +278,46 @@ internal fun StatsPeriodBlock(
             RoundIconButton(
                 AppIcons.Next,
                 stringResource(R.string.analytics_period_next),
-                { onShift(1) },
+                { shift(1) },
                 enabled = canShiftForward,
             )
         }
     }
+}
 
-    if (showRange) {
-        val todayText = stringResource(R.string.period_today)
-        RangeWheelsSheet(
-            initial = periodRangeInitial(state, period, today),
-            today = today,
-            earliest = null,
-            quickOptions = listOf(
-                todayText to {
-                    showRange = false
-                    onSelect(PeriodKind.TODAY)
-                },
-            ),
-            onConfirm = { result ->
-                showRange = false
-                when (result) {
-                    is DateRangeResult.Months -> onMonths(result.from, result.to)
-                    is DateRangeResult.Days -> onCustom(result.start, result.end)
-                }
+/** The period's range wheels with a "Today" quick option and exact dates; lives outside the list so it opens from anywhere. */
+@Composable
+internal fun StatsPeriodPicker(
+    state: PeriodState,
+    period: ResolvedPeriod,
+    today: LocalDate,
+    earliest: LocalDate?,
+    onSelect: (PeriodKind) -> Unit,
+    onMonths: (YearMonth, YearMonth) -> Unit,
+    onCustom: (LocalDate, LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val todayText = stringResource(R.string.period_today)
+    RangeWheelsSheet(
+        initial = periodRangeInitial(state, period, today),
+        today = today,
+        earliest = earliest,
+        quickOptions = listOf(
+            todayText to {
+                onDismiss()
+                onSelect(PeriodKind.TODAY)
             },
-            onDismiss = { showRange = false },
-            showExactDates = true,
-        )
-    }
+        ),
+        onConfirm = { result ->
+            onDismiss()
+            when (result) {
+                is DateRangeResult.Months -> onMonths(result.from, result.to)
+                is DateRangeResult.Days -> onCustom(result.start, result.end)
+            }
+        },
+        onDismiss = onDismiss,
+        showExactDates = true,
+    )
 }
 
 /** Range sheet start value: the exact days of a custom period, otherwise the months it covers. */

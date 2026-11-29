@@ -11,10 +11,14 @@ import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteQuery
+import com.yehor.finora.domain.category.SiblingGroup
+import com.yehor.finora.domain.model.CategoryType
 import com.yehor.finora.domain.recurring.ScheduleStatus
 import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.model.OperationType
 import kotlinx.coroutines.flow.Flow
+
+data class RepeatableRow(val id: Long, val type: OperationType)
 
 /** Raw row of [OperationDao.exportSpan]; `firstAt` and `lastAt` are null when nothing matches. */
 data class ExportSpanRow(
@@ -26,6 +30,20 @@ data class ExportSpanRow(
 data class AccountWithBalanceRow(
     @Embedded val account: AccountEntity,
     @ColumnInfo(name = "balance_minor") val balanceMinor: Long
+)
+
+/** Raw row of [AccountDao.observeCurrencyUsage]. */
+data class CurrencyUsageRow(
+    @ColumnInfo(name = "currency_code") val currencyCode: String,
+    @ColumnInfo(name = "last_used") val lastUsed: Long,
+)
+
+/** Raw row of [TagDao.observeTagUsage]. */
+data class TagUsageRow(
+    @ColumnInfo(name = "tag_id") val tagId: Long,
+    @ColumnInfo(name = "category_id") val categoryId: Long?,
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    @ColumnInfo(name = "last_used") val lastUsed: Long,
 )
 
 /** The ledger amount of one operation, used to show what a schedule actually generated. */
@@ -60,7 +78,7 @@ interface AccountDao {
     @Query("SELECT * FROM account WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<AccountEntity>
 
-    @Query("SELECT * FROM account ORDER BY id")
+    @Query("SELECT * FROM account ORDER BY position, id")
     fun observeAll(): Flow<List<AccountEntity>>
 
     @Query("SELECT currency_code FROM account WHERE id = :id")
@@ -71,11 +89,20 @@ interface AccountDao {
         FROM account a
         LEFT JOIN ledger_entry e ON e.account_id = a.id
         GROUP BY a.id
-        ORDER BY a.id
+        ORDER BY a.position, a.id
     """)
     fun observeWithBalance(): Flow<List<AccountWithBalanceRow>>
 
-    @Query("SELECT * FROM account WHERE status = 'ACTIVE' OR id = :originalAccountId ORDER BY id")
+    /** Last time each account currency was used: the latest ledger entry, else the account's creation. Newest first. */
+    @Query("""
+        SELECT a.currency_code, MAX(COALESCE(le.occurred_at, a.created_at)) AS last_used
+        FROM account a LEFT JOIN ledger_entry le ON le.account_id = a.id
+        GROUP BY a.currency_code
+        ORDER BY last_used DESC
+    """)
+    fun observeCurrencyUsage(): Flow<List<CurrencyUsageRow>>
+
+    @Query("SELECT * FROM account WHERE status = 'ACTIVE' OR id = :originalAccountId ORDER BY position, id")
     fun observePickable(originalAccountId: Long): Flow<List<AccountEntity>>
 
     @Query("SELECT * FROM account WHERE id = :id")
@@ -89,6 +116,19 @@ interface AccountDao {
 
     @Query("DELETE FROM account WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /** Position for a new account: after every existing one, archived included. */
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM account")
+    suspend fun nextPosition(): Int
+
+    @Query("UPDATE account SET position = :position WHERE id = :id AND status = 'ACTIVE'")
+    suspend fun setActivePosition(id: Long, position: Int)
+
+    /** Writes `0..n-1` to the active accounts in [ids] order; archived and unknown ids are left alone. */
+    @Transaction
+    suspend fun updatePositions(ids: List<Long>) {
+        ids.forEachIndexed { i, id -> setActivePosition(id, i) }
+    }
 
     @Query("""
         SELECT COUNT(*) FROM ledger_entry e
@@ -106,20 +146,36 @@ interface CategoryDao {
     @Query("SELECT * FROM category WHERE id = :id")
     suspend fun getById(id: Long): CategoryEntity?
 
-    @Query("SELECT * FROM category ORDER BY id")
+    @Query("SELECT * FROM category ORDER BY position, id")
     fun observeAll(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT * FROM category ORDER BY id")
+    @Query("SELECT * FROM category ORDER BY position, id")
     suspend fun getAll(): List<CategoryEntity>
 
     @Query("UPDATE category SET name = :name, seed_key = :seedKey, icon = :icon, color = :color WHERE id = :id")
     suspend fun updateDetails(id: Long, name: String, seedKey: String?, icon: String?, color: Long?)
 
-    @Query("UPDATE category SET parent_id = :parentId WHERE id = :id")
-    suspend fun setParent(id: Long, parentId: Long?)
+    /** Position for a new member of the sibling group ([type], [parentId]): after every existing one. */
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM category WHERE type = :type AND parent_id IS :parentId")
+    suspend fun nextPosition(type: CategoryType, parentId: Long?): Int
 
-    @Query("UPDATE category SET parent_id = :toParentId WHERE parent_id = :fromParentId")
-    suspend fun reparentChildren(fromParentId: Long, toParentId: Long?)
+    @Query("SELECT * FROM category WHERE parent_id = :parentId ORDER BY position, id")
+    suspend fun childrenOf(parentId: Long): List<CategoryEntity>
+
+    @Query("UPDATE category SET parent_id = :parentId, position = :position WHERE id = :id")
+    suspend fun setParentAt(id: Long, parentId: Long?, position: Int)
+
+    /** Sets the position only while the row is still in the group ([type], [parentId]). */
+    @Query("UPDATE category SET position = :position WHERE id = :id AND type = :type AND parent_id IS :parentId")
+    suspend fun setPositionInGroup(id: Long, position: Int, type: CategoryType, parentId: Long?)
+
+    /** Writes `0..n-1` per group in list order; rows that left their group and unknown ids are left alone. */
+    @Transaction
+    suspend fun updatePositions(groups: Map<SiblingGroup, List<Long>>) {
+        groups.forEach { (group, ids) ->
+            ids.forEachIndexed { i, id -> setPositionInGroup(id, i, group.type, group.parentId) }
+        }
+    }
 
     @Query("UPDATE operation SET category_id = :toId, updated_at = :now WHERE category_id = :fromId")
     suspend fun reassignOperations(fromId: Long, toId: Long?, now: Long)
@@ -184,10 +240,23 @@ interface TagDao {
 
     @Query("SELECT COUNT(*) FROM operation_tag WHERE tag_id = :id")
     suspend fun usageCount(id: Long): Int
+
+    @Query("""
+        SELECT ot.tag_id, o.category_id, le.account_id, MAX(o.occurred_at) AS last_used
+        FROM operation_tag ot
+        JOIN operation o     ON o.id = ot.operation_id
+        JOIN ledger_entry le ON le.operation_id = o.id
+        GROUP BY ot.tag_id, o.category_id, le.account_id
+    """)
+    fun observeTagUsage(): Flow<List<TagUsageRow>>
 }
 
 @Dao
 interface OperationDao {
+    /** Earliest operation timestamp (opening balances included), or null when there are none. */
+    @Query("SELECT MIN(occurred_at) FROM operation")
+    fun observeEarliestOccurredAt(): Flow<Long?>
+
     @Insert
     suspend fun insert(operation: OperationEntity): Long
 
@@ -273,10 +342,17 @@ interface OperationDao {
         ORDER BY o.occurred_at DESC, o.id DESC LIMIT 1
     """)
     suspend fun latestAccountId(): Long?
+
+    @Query("SELECT id, type FROM operation WHERE type != 'OPENING_BALANCE' ORDER BY occurred_at DESC, id DESC LIMIT 1")
+    fun observeLastRepeatable(): Flow<RepeatableRow?>
 }
 
 @Dao
 interface LedgerEntryDao {
+    /** Earliest entry timestamp of one account (opening balance included), or null when it has none. */
+    @Query("SELECT MIN(occurred_at) FROM ledger_entry WHERE account_id = :accountId")
+    fun observeEarliestOccurredAt(accountId: Long): Flow<Long?>
+
     @Insert
     suspend fun insert(entry: LedgerEntryEntity): Long
 

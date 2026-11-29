@@ -7,6 +7,8 @@
     <string name="nav_accounts">Счета</string>
     <string name="nav_statistics">Статистика</string>
     <string name="nav_more">Ещё</string>
+    <string name="nav_quick_add_expense">Добавить расход</string>
+    <string name="nav_quick_search">Искать операции</string>
 
     <string name="more_categories">Категории</string>
     <string name="more_tags">Теги</string>
@@ -42,6 +44,8 @@
     <string name="settings_display_currency_automatic_value">%1$s · автоматически</string>
     <string name="settings_display_currency_help">Используется для итогов и оценок после конвертации по всем счетам. Суммы в собственной валюте не меняются.</string>
     <string name="settings_currency_no_results">Валюты не найдены</string>
+    <string name="currency_picker_recent">Недавние</string>
+    <string name="currency_picker_all">Все</string>
     <string name="settings_data_title">Резервная копия и восстановление</string>
     <string name="settings_app_version">Версия приложения</string>
 
@@ -213,6 +217,9 @@
     <string name="account_detail_this_month">%1$s за месяц</string>
     <string name="accounts_add">Добавить счёт</string>
     <string name="accounts_add_transfer">Добавить перевод</string>
+    <string name="accounts_reorder">Изменить порядок счетов</string>
+    <string name="reorder_move_up">Переместить выше</string>
+    <string name="reorder_move_down">Переместить ниже</string>
     <string name="accounts_empty_title">Счетов пока нет</string>
     <string name="accounts_empty_body">Добавьте первый счёт, чтобы начать учёт денег.</string>
     <string name="accounts_archived_section">В архиве (%1$d)</string>
@@ -288,6 +295,7 @@
     <string name="categories_tab_income">Доходы</string>
     <string name="categories_tab_transfer">Переводы</string>
     <string name="categories_add">Добавить категорию</string>
+    <string name="categories_reorder">Изменить порядок категорий</string>
     <string name="categories_empty">Категорий этого типа пока нет.</string>
     <string name="category_add_subcategory">Добавить подкатегорию</string>
     <string name="category_form_new_title">Новая категория</string>
@@ -452,7 +460,7 @@
     <string name="filter_amount">Диапазон сумм</string>
     <string name="filter_amount_min">Мин.</string>
     <string name="filter_amount_max">Макс.</string>
-    <string name="filter_amount_disabled_hint">Выберите счета в одной валюте, чтобы фильтровать или сортировать по сумме.</string>
+    <string name="filter_amount_disabled_hint">Выберите счета в одной валюте, чтобы фильтровать по сумме.</string>
     <string name="filter_apply">Применить фильтры</string>
     <string name="filter_reset">Сбросить</string>
     <string name="sort_title">Сортировка</string>
@@ -460,6 +468,7 @@
     <string name="sort_date_asc">Сначала старые</string>
     <string name="sort_amount_desc">Сумма (по убыванию)</string>
     <string name="sort_amount_asc">Сумма (по возрастанию)</string>
+    <string name="sort_amount_converted">≈ в %1$s по текущим курсам</string>
     <string name="filter_clear_all">Сбросить всё</string>
     <string name="filter_clear_date">Очистить</string>
     <string name="filter_category_direct_only">%1$s (без подкатегорий)</string>
@@ -853,7 +862,9 @@
     <string name="stats_account_how_changed">Как менялся</string>
     <string name="stats_account_balance_section">Баланс</string>
     <string name="stats_account_opened">%1$s · открыт %2$s с %3$s</string>
-    <string name="stats_account_no_initial">%1$s · без начального баланса</string>
+    <string name="stats_account_period_start">Начало периода</string>
+    <string name="stats_account_sheet_title">%1$s · %2$s</string>
+    <string name="stats_account_show_categories">Показать категории</string>
     <string name="stats_account_chart_summary">Баланс от %1$s до %2$s</string>
     <string name="action_statistics">Статистика</string>
     <string name="action_analyze">Анализ</string>
@@ -944,6 +955,11 @@
     <string name="csv_export_in_file">В файле</string>
     <string name="csv_export_no_initial">без начальных балансов</string>
     <string name="csv_export_remove">Убрать %1$s</string>
+    <string name="csv_export_details_open">Показать сведения о файле</string>
+    <string name="csv_export_details_count">Операции</string>
+    <string name="csv_export_details_currencies">Валюты</string>
+    <string name="csv_export_details_initial">Начальные балансы</string>
+    <string name="csv_export_details_initial_value">Начальные балансы счетов не попадают в файл</string>
     <plurals name="csv_export_rows">
         <item quantity="one">%d операция</item>
         <item quantity="few">%d операции</item>
@@ -965,6 +981,7 @@
     <string name="transactions_export_csv">Экспорт в CSV</string>
     <!-- Obsidian shared components -->
     <string name="fab_add">Добавить</string>
+    <string name="fab_repeat_last">Повторить последнюю операцию</string>
     <string name="range_title">Выберите период</string>
     <string name="range_from">С</string>
     <string name="range_to">По</string>

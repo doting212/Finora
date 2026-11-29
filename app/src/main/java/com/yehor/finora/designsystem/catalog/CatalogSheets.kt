@@ -104,7 +104,7 @@ internal fun SheetsSection(modifier: Modifier = Modifier) {
         RangeWheelsContent(
             initial = DateRangeResult.Months(YearMonth.of(2025, 11), YearMonth.of(2026, 2)),
             today = LocalDate.of(2026, 11, 10),
-            earliest = null,
+            earliest = LocalDate.of(2026, 11, 10).minusYears(3),
             quickOptions = listOf("This month" to {}, "Last 3 months" to {}),
             onConfirm = {},
             showExactDates = true,
@@ -122,7 +122,8 @@ internal fun SheetsSection(modifier: Modifier = Modifier) {
             selected = CurrencyRegistry.get("USD"),
             onSelect = {},
             title = "Choose currency",
-            currencies = CurrencyRegistry.all.take(6),
+            currencies = CurrencyRegistry.all.filter { it.code in setOf("USD", "EUR", "PLN", "GBP", "CHF", "UAH") },
+            recent = listOf("EUR", "PLN").map(CurrencyRegistry::get),
             modifier = Modifier.height(320.dp),
         )
         Text("Sheet scrim", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)

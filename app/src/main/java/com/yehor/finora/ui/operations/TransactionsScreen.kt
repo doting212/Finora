@@ -27,6 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.yehor.finora.ui.navigation.QuickActionEffect
+import kotlinx.coroutines.channels.ReceiveChannel
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +62,7 @@ import com.yehor.finora.domain.operation.TransactionEntryView
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.domain.tag.Tag
+import com.yehor.finora.domain.operation.RepeatSource
 import com.yehor.finora.ui.navigation.BindShellFab
 import com.yehor.finora.ui.navigation.ShellFabClearance
 import kotlinx.coroutines.flow.drop
@@ -71,12 +77,15 @@ fun TransactionsScreen(
     onAddExpense: () -> Unit,
     onAddIncome: () -> Unit,
     onAddTransfer: () -> Unit,
+    onRepeat: (RepeatSource) -> Unit = {},
     onOpenTransaction: (TransactionItem) -> Unit,
     onExportCsv: (TransactionFilter) -> Unit = {},
     // Set when the list is a preset sub-screen: a back button before the title.
     onBack: (() -> Unit)? = null,
     viewModel: TransactionsViewModel,
     listState: LazyListState = rememberLazyListState(),
+    // Long press on the Transactions tab: focuses the search field. Null when this is not the tab root.
+    quickSearchEvents: ReceiveChannel<Unit>? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pagedItems = viewModel.pagedTransactions.collectAsLazyPagingItems()
@@ -86,6 +95,11 @@ fun TransactionsScreen(
     var sectionSheet by rememberSaveable { mutableStateOf<FilterSection?>(null) }
     var dateSheetOpen by rememberSaveable { mutableStateOf(false) }
     var searchInput by rememberSaveable { mutableStateOf(state.filter.text) }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // show() matters when the field already has focus but the keyboard was dismissed.
+    val focusSearch: () -> Unit = { if (searchFocus.requestFocus()) keyboard?.show() }
+    QuickActionEffect(quickSearchEvents) { focusSearch() }
     val snackbarHostState = remember { SnackbarHostState() }
     val amountDroppedMessage = stringResource(R.string.filter_amount_dropped)
 
@@ -129,7 +143,16 @@ fun TransactionsScreen(
             add(SpeedDialItem(expenseLabel, AppIcons.Remove, { latestAddExpense() }))
         }
     }
-    BindShellFab(listState, speedDial, stringResource(R.string.transactions_add)) { latestAddExpense() }
+    // Long press repeats the newest transaction; with none yet there is nothing to repeat and it opens the dial.
+    val lastRepeatable by viewModel.lastRepeatable.collectAsStateWithLifecycle()
+    val latestOnRepeat by rememberUpdatedState(onRepeat)
+    val repeatSource = lastRepeatable
+    BindShellFab(
+        listState,
+        speedDial,
+        stringResource(R.string.transactions_add),
+        onLongClick = repeatSource?.let { src -> { latestOnRepeat(src) } },
+    ) { latestAddExpense() }
 
     // Rows come from the snapshot the sections are built from. The list asks for item keys outside composition, after
     // Paging has already shrunk its data (a new search) but before the sections are rebuilt; reading live data there
@@ -150,6 +173,7 @@ fun TransactionsScreen(
             isLoading = pagedItems.loadState.refresh is LoadState.Loading,
             searchInput = searchInput,
             listState = listState,
+            searchFocus = searchFocus,
             onSearchInput = {
                 searchInput = it
                 viewModel.onSearchText(it)
@@ -193,7 +217,7 @@ fun TransactionsScreen(
     if (sortSheetOpen) {
         SortSheet(
             sort = state.sort,
-            amountAvailable = state.scopeCurrency != null,
+            convertedTo = state.amountSortNoteCurrency(),
             onSelect = viewModel::onSortChange,
             onDismiss = { sortSheetOpen = false },
         )
@@ -204,6 +228,7 @@ fun TransactionsScreen(
             accounts = state.accounts,
             categories = state.categories,
             tags = state.tags,
+            earliest = state.firstDate,
             onApply = viewModel::onFilterChange,
             onDismiss = { sectionSheet = null },
             sections = setOf(section),
@@ -212,6 +237,7 @@ fun TransactionsScreen(
     if (dateSheetOpen) {
         DateFilterSheet(
             filter = state.filter,
+            earliest = state.firstDate,
             onApply = { from, to -> viewModel.onFilterChange(state.filter.copy(from = from, toExclusive = to)) },
             onDismiss = { dateSheetOpen = false },
         )
@@ -226,6 +252,7 @@ internal fun TransactionsContent(
     isLoading: Boolean,
     searchInput: String,
     listState: LazyListState,
+    searchFocus: FocusRequester,
     onSearchInput: (String) -> Unit,
     onFilterChange: (TransactionFilter) -> Unit,
     onClearFilters: () -> Unit,
@@ -247,7 +274,9 @@ internal fun TransactionsContent(
             query = searchInput,
             onQueryChange = onSearchInput,
             placeholder = stringResource(R.string.transactions_search_hint),
-            modifier = Modifier.padding(horizontal = FinoraSpacing.screen, vertical = 4.dp),
+            modifier = Modifier
+                .padding(horizontal = FinoraSpacing.screen, vertical = 4.dp)
+                .focusRequester(searchFocus),
         )
         FilterBar(
             state = state,
@@ -395,6 +424,7 @@ private fun TransactionsPreviewContent(dark: Boolean, mode: PreviewMode) {
                 isLoading = false,
                 searchInput = withSummary.filter.text,
                 listState = rememberLazyListState(),
+                searchFocus = remember { FocusRequester() },
                 onSearchInput = {},
                 onFilterChange = {},
                 onClearFilters = {},

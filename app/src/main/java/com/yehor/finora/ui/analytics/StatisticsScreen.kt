@@ -28,7 +28,9 @@ import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
 import com.yehor.finora.ui.operations.FilterSection
 import com.yehor.finora.ui.operations.TransactionFilterSheet
+import com.yehor.finora.ui.navigation.QuickActionEffect
 import com.yehor.finora.ui.navigation.shellBottomPadding
+import kotlinx.coroutines.channels.ReceiveChannel
 
 /** Where Statistics can send the user. */
 data class StatisticsActions(
@@ -44,10 +46,14 @@ fun StatisticsScreen(
     // Set when Statistics is a preset sub-screen: a back button before the title.
     onBack: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
+    // Long press on the Statistics tab: opens the period sheet. Null when this is not the tab root.
+    periodPickerEvents: ReceiveChannel<Unit>? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val trend by viewModel.trend.collectAsStateWithLifecycle()
-    StatisticsBody(state, trend, viewModel, actions, onBack, listState)
+    var periodPicker by rememberSaveable { mutableStateOf(false) }
+    QuickActionEffect(periodPickerEvents) { periodPicker = true }
+    StatisticsBody(state, trend, viewModel, actions, onBack, listState, periodPicker) { periodPicker = it }
 }
 
 private val TagSheetSections = setOf(FilterSection.TYPE, FilterSection.ACCOUNT, FilterSection.CATEGORY, FilterSection.DATE)
@@ -60,6 +66,8 @@ private fun StatisticsBody(
     actions: StatisticsActions,
     onBack: (() -> Unit)?,
     listState: LazyListState,
+    periodPicker: Boolean,
+    onPeriodPickerChange: (Boolean) -> Unit,
 ) {
     val env = state.env
     val scope = state.scope
@@ -90,8 +98,7 @@ private fun StatisticsBody(
                     canShiftForward = env.canShiftForward,
                     onSelect = vm::selectPeriod,
                     onShift = vm::shiftPeriod,
-                    onMonths = vm::selectMonths,
-                    onCustom = vm::setCustomPeriod,
+                    onOpenPicker = { onPeriodPickerChange(true) },
                 )
             }
             if (controls.tab != StatsTab.ACCOUNTS) {
@@ -131,12 +138,26 @@ private fun StatisticsBody(
         )
     }
 
+    if (periodPicker && env != null) {
+        StatsPeriodPicker(
+            state = env.periodState,
+            period = env.period,
+            today = env.today,
+            earliest = state.firstDate,
+            onSelect = vm::selectPeriod,
+            onMonths = vm::selectMonths,
+            onCustom = vm::setCustomPeriod,
+            onDismiss = { onPeriodPickerChange(false) },
+        )
+    }
+
     if (filterSheet && env != null) {
         TransactionFilterSheet(
             filter = controls.tagFilter.copy(from = env.period.from, toExclusive = env.period.toExclusive),
             accounts = env.allAccounts,
             categories = env.categories,
             tags = env.tags,
+            earliest = state.firstDate,
             onApply = { filter ->
                 filterSheet = false
                 vm.applyTagSheet(filter, env.period)

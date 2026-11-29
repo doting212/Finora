@@ -1,31 +1,42 @@
 package com.yehor.finora
 
 import android.net.Uri
+import androidx.paging.testing.asSnapshot
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import app.cash.turbine.ReceiveTurbine
+import app.cash.turbine.test
 import com.yehor.finora.data.dataio.CsvExporter
 import com.yehor.finora.data.db.AccountEntity
 import com.yehor.finora.data.db.CategoryEntity
+import com.yehor.finora.data.db.ExchangeRateEntity
 import com.yehor.finora.data.db.FinoraDatabase
 import com.yehor.finora.data.db.FinoraDatabaseCallback
 import com.yehor.finora.data.db.InvariantChecker
 import com.yehor.finora.data.repo.AccountRepository
 import com.yehor.finora.data.repo.CategoryRepository
 import com.yehor.finora.data.repo.OperationRepository
+import com.yehor.finora.data.repo.RateRepository
+import com.yehor.finora.data.repo.SettingsRepository
 import com.yehor.finora.data.repo.TransactionRepository
 import com.yehor.finora.domain.model.AccountStatus
 import com.yehor.finora.domain.model.CategoryType
 import com.yehor.finora.domain.model.OperationType
 import com.yehor.finora.domain.operation.ExportSummary
+import com.yehor.finora.domain.operation.RepeatSource
 import com.yehor.finora.domain.operation.TransferDraft
 import com.yehor.finora.domain.operation.TransactionDraft
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionKind
+import com.yehor.finora.domain.operation.TransactionSort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,6 +46,7 @@ import org.junit.Test
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.time.Duration.Companion.seconds
 
 class TransactionRepositoryTest {
 
@@ -42,6 +54,7 @@ class TransactionRepositoryTest {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var transRepo: TransactionRepository
     private lateinit var categoryRepo: CategoryRepository
+    private lateinit var settings: SettingsRepository
 
     @Before
     fun setUp() {
@@ -51,11 +64,14 @@ class TransactionRepositoryTest {
             .build()
         val opRepo = OperationRepository(db)
         categoryRepo = CategoryRepository(db, appScope, testDefaultCategoryNames())
+        settings = SettingsRepository(db.appSettingDao(), db.accountDao(), appScope, context)
         transRepo = TransactionRepository(
             db,
             opRepo,
             AccountRepository(db, opRepo, appScope),
             categoryRepo,
+            RateRepository(db, settings, UnusedFrankfurterClient, appScope) { 0L },
+            settings,
         )
     }
 
@@ -207,5 +223,139 @@ class TransactionRepositoryTest {
         assertEquals(summary.count, result.count)
         assertEquals(1, rows.size)
         assertTrue(rows.single().contains("parent"))
+    }
+
+    private suspend fun insertExpense(accountId: Long, categoryId: Long, date: String): Long =
+        transRepo.create(
+            TransactionDraft(TransactionKind.EXPENSE, accountId, 500L, categoryId, at(date), null, emptySet(), emptyList())
+        )
+
+    private suspend fun insertCategory(type: CategoryType): Long = db.categoryDao().insert(
+        CategoryEntity(name = "Cat $type", icon = null, color = null, type = type, parentId = null, createdAt = 0L)
+    )
+
+    @Test
+    fun lastRepeatableIsNullWithOnlyOpeningBalances() = runBlocking {
+        AccountRepository(db, OperationRepository(db), appScope)
+            .create("Mono", "UAH", "BANK", null, null, null, openingMinor = 10_000L, openingDate = at("2026-11-01"))
+
+        assertEquals(null, transRepo.observeLastRepeatable().first())
+    }
+
+    @Test
+    fun lastRepeatableIsTheLatestByDateNotByInsertion() = runBlocking {
+        val accId = insertAccount("Mono", "UAH")
+        val expenseCat = insertCategory(CategoryType.EXPENSE)
+        val incomeCat = insertCategory(CategoryType.INCOME)
+        val expenseId = insertExpense(accId, expenseCat, "2026-11-20")
+        transRepo.create(
+            TransactionDraft(TransactionKind.INCOME, accId, 900L, incomeCat, at("2026-11-10"), null, emptySet(), emptyList())
+        )
+
+        assertEquals(RepeatSource(expenseId, OperationType.EXPENSE), transRepo.observeLastRepeatable().first())
+    }
+
+    @Test
+    fun lastRepeatableIncludesTransfers() = runBlocking {
+        val uah = insertAccount("Mono", "UAH")
+        val usd = insertAccount("Wise", "USD")
+        insertExpense(uah, insertCategory(CategoryType.EXPENSE), "2026-11-20")
+        val transferId = OperationRepository(db).insertTransfer(
+            TransferDraft(
+                sourceAccountId = uah,
+                destAccountId = usd,
+                sentAmountMinor = 41000L,
+                receivedAmountMinor = 1000L,
+                categoryId = null,
+                occurredAt = at("2026-11-21"),
+                description = null,
+            )
+        )
+
+        assertEquals(RepeatSource(transferId, OperationType.TRANSFER), transRepo.observeLastRepeatable().first())
+    }
+
+    // fetchedAt only drives refresh staleness; the RateRepository here is never started, so any value works.
+    private suspend fun upsertUsdToPln(rate: String) {
+        db.rateDao().upsertAll(listOf(ExchangeRateEntity("USD", "PLN", rate, "test", "2026-11-26", 0L)))
+    }
+
+    /** PLN 50.00 on 2026-11-20 and USD 15.00 on 2026-11-21, displayed in PLN with USD→PLN at 3.0. */
+    private suspend fun mixedCurrencyExpenses(): Pair<Long, Long> {
+        val plnAcc = insertAccount("Santander", "PLN")
+        val usdAcc = insertAccount("Wise", "USD")
+        val catId = insertCategory(CategoryType.EXPENSE)
+        settings.setDisplayCurrency("PLN")
+        val pln = transRepo.create(
+            TransactionDraft(TransactionKind.EXPENSE, plnAcc, 5000L, catId, at("2026-11-20"), null, emptySet(), emptyList())
+        )
+        val usd = transRepo.create(
+            TransactionDraft(TransactionKind.EXPENSE, usdAcc, 1500L, catId, at("2026-11-21"), null, emptySet(), emptyList())
+        )
+        upsertUsdToPln("3.0")
+        return pln to usd
+    }
+
+    private suspend fun pageIds(sort: TransactionSort): List<Long> =
+        transRepo.observePage(TransactionFilter(), sort).asSnapshot().map { it.id }
+
+    /**
+     * Runs [block] on one live collection of the page's ids, so a later order can only come from the
+     * open flow rebuilding its pager, never from subscribing again.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun livePageIds(sort: TransactionSort, block: suspend ReceiveTurbine<List<Long>>.() -> Unit) =
+        transRepo.observePage(TransactionFilter(), sort)
+            .mapLatest { page -> flowOf(page).asSnapshot().map { it.id } }
+            .test(timeout = 10.seconds) {
+                block()
+                cancelAndIgnoreRemainingEvents()
+            }
+
+    /** Skips intermediate pages; fails after the turbine timeout if [expected] never shows up. */
+    private suspend fun ReceiveTurbine<List<Long>>.awaitOrder(expected: List<Long>) {
+        var last: List<Long>? = null
+        try {
+            while (last != expected) last = awaitItem()
+        } catch (e: AssertionError) {
+            throw AssertionError("no page ordered $expected; last new page: ${last ?: "none"}", e)
+        }
+    }
+
+    @Test
+    fun amountSortFollowsRateChanges() = runBlocking {
+        val (pln, usd) = mixedCurrencyExpenses()
+
+        livePageIds(TransactionSort.AMOUNT_DESC) {
+            awaitOrder(listOf(pln, usd))
+
+            upsertUsdToPln("4.0")
+
+            awaitOrder(listOf(usd, pln))
+        }
+    }
+
+    @Test
+    fun amountSortFollowsDisplayCurrency() = runBlocking {
+        val (pln, usd) = mixedCurrencyExpenses()
+
+        livePageIds(TransactionSort.AMOUNT_DESC) {
+            awaitOrder(listOf(pln, usd))
+
+            settings.setDisplayCurrency("USD")
+
+            awaitOrder(listOf(usd, pln))
+        }
+    }
+
+    @Test
+    fun dateSortIgnoresRates() = runBlocking {
+        val (pln, usd) = mixedCurrencyExpenses()
+
+        assertEquals(listOf(usd, pln), pageIds(TransactionSort.DATE_DESC))
+
+        upsertUsdToPln("4.0")
+
+        assertEquals(listOf(usd, pln), pageIds(TransactionSort.DATE_DESC))
     }
 }

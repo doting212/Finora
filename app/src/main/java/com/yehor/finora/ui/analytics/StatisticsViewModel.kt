@@ -107,6 +107,8 @@ data class StatisticsUiState(
     val content: StatsContent? = null,
     /** The previous period of the same kind, for the Compare label. */
     val previousPeriod: ResolvedPeriod? = null,
+    /** The earliest operation date overall; the range wheels start at its year. */
+    val firstDate: LocalDate? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -203,8 +205,11 @@ class StatisticsViewModel @AssistedInject constructor(
         .onEach { latestEnv = it }
         .shareIn(viewModelScope, TabSharing, replay = 1)
 
-    val state: StateFlow<StatisticsUiState> = combine(env, _controls) { env, controls -> env to controls }
-        .flatMapLatest { (env, controls) -> content(env, controls) }
+    val state: StateFlow<StatisticsUiState> = combine(
+        combine(env, _controls) { env, controls -> env to controls }
+            .flatMapLatest { (env, controls) -> content(env, controls) },
+        transactions.observeFirstDate(),
+    ) { s, d -> s.copy(firstDate = d) }
         .stateIn(viewModelScope, TabSharing, StatisticsUiState())
 
     private val preview = MutableStateFlow<TrendPreview?>(null)
@@ -537,12 +542,8 @@ class StatisticsViewModel @AssistedInject constructor(
 
     private fun accounts(env: AnalyticsEnv, controls: StatsControls): Flow<Pair<StatsContent, Collection<Cell>>> =
         analytics.observeAccountsOverview(env.period).map { rows ->
-            val byId = rows.associateBy { it.accountId }
             // The Accounts tab has no account filter button, so it always lists every account.
-            val views = env.accounts
-                .map { it.account }
-                .sortedWith(compareBy({ it.status }, { it.name.lowercase() }))
-                .mapNotNull { account -> byId[account.id]?.let { AccountPeriodView(account, it) } }
+            val views = accountPeriodViews(env.accounts.map { it.account }, rows)
             StatsContent.Accounts(views) to emptyList()
         }
 
@@ -562,4 +563,10 @@ class StatisticsViewModel @AssistedInject constructor(
         private const val TAG_RECENT = 5
         private const val PREVIEW_THROTTLE_MS = 50L
     }
+}
+
+/** Pairs each account with its period row, in the order given (the stored order); accounts without a row are dropped. */
+internal fun accountPeriodViews(accounts: List<Account>, rows: List<AccountPeriodRow>): List<AccountPeriodView> {
+    val byId = rows.associateBy { it.accountId }
+    return accounts.mapNotNull { account -> byId[account.id]?.let { AccountPeriodView(account, it) } }
 }

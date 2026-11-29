@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -105,7 +107,16 @@ fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
             // (it is part of that padding), so a screen's Scaffold doesn't add it a second time.
             val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val shellBottom = if (showBottomBar) navInset + ShellContentBottomPaddingDp.dp else 0.dp
-            val contentModifier = if (showBottomBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
+            val haptics = LocalHapticFeedback.current
+            fun swipe(direction: SwipeDirection) {
+                if (navigator.swipeTab(direction)) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            }
+            val contentModifier = (if (showBottomBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+                .tabSwipe(
+                    onPrevious = { swipe(SwipeDirection.PREVIOUS) },
+                    onNext = { swipe(SwipeDirection.NEXT) },
+                    enabled = navigator.isAtTabRoot,
+                )
             CompositionLocalProvider(LocalShellBottomPadding provides shellBottom) {
                 FinoraNavDisplay(navigator, entries, contentModifier)
             }
@@ -113,13 +124,19 @@ fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
             if (showBottomBar) {
                 BottomFade(Modifier.align(Alignment.BottomCenter))
                 val items = Tab.entries.map {
-                    NavBarItem(stringResource(it.label), it.icon, it.selectedIcon)
+                    NavBarItem(
+                        stringResource(it.label),
+                        it.icon,
+                        it.selectedIcon,
+                        longClickLabel = stringResource(it.quickActionLabel),
+                    )
                 }
                 FinoraNavBar(
                     items = items,
                     selectedIndex = navigator.currentTab.ordinal,
                     // Another tab shows its history as it was left; the current tab resets to its root.
                     onSelect = { index -> navigator.selectTab(Tab.entries[index]) },
+                    onLongSelect = { index -> navigator.quickAction(Tab.entries[index]) },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
                 ShellFabHost(fabController)
@@ -220,5 +237,7 @@ private fun ShellFabHost(controller: ShellFabController) {
         onToggle = { if (dial == null) registration.onClick() else expanded = !expanded },
         label = registration.label,
         speedDial = dial,
+        onLongClick = registration.onLongClick?.let { lc -> { expanded = false; lc() } },
+        longClickLabel = registration.onLongClick?.let { stringResource(R.string.fab_repeat_last) },
     )
 }

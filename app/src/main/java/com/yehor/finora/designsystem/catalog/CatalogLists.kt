@@ -26,6 +26,10 @@ import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.FinoraVerticalDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.ListRow
+import com.yehor.finora.designsystem.component.list.ReorderDragArea
+import com.yehor.finora.designsystem.component.list.ReorderHandle
+import com.yehor.finora.designsystem.component.list.ReorderableColumn
+import com.yehor.finora.designsystem.component.list.moved
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.component.list.RowControl
 import com.yehor.finora.designsystem.component.list.SelectableRow
@@ -35,7 +39,7 @@ import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
 
-/** List furniture: the hairline dividers between rows and between figures. */
+/** List furniture: the hairline dividers between rows and between figures, and the reorder list. */
 @Composable
 internal fun ListsSection(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -139,6 +143,68 @@ internal fun ListsSection(modifier: Modifier = Modifier) {
             )
             FinoraDivider(end = 14.dp)
             SelectableRow("Cash", true, {}, locked = true, disabledReason = "Used by an account")
+        }
+        Text("Reorder", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+        var order by remember { mutableStateOf(listOf("Monobank", "Cash", "Savings")) }
+        GroupedCard {
+            ReorderableColumn(
+                items = order,
+                key = { it },
+                onMove = { from, to -> order = order.moved(from, to) },
+                moveUpLabel = "Move up",
+                moveDownLabel = "Move down",
+            ) { name, index, _ ->
+                ListRow(
+                    icon = { RoundIcon(AppIcons.Account, scheme.primary) },
+                    title = name,
+                    subtitle = null,
+                    trailing = { ReorderHandle(Modifier.dragHandle()) },
+                )
+                if (index < order.lastIndex) FinoraDivider(start = 62.dp, end = 14.dp)
+            }
+        }
+        Text("Nested reorder", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+        var parents by remember { mutableStateOf(listOf("Food", "Transport")) }
+        var children by remember {
+            mutableStateOf(mapOf("Food" to listOf("Groceries", "Cafes"), "Transport" to listOf("Fuel", "Taxi")))
+        }
+        GroupedCard {
+            ReorderableColumn(
+                items = parents,
+                key = { it },
+                onMove = { from, to -> parents = parents.moved(from, to) },
+                moveUpLabel = "Move up",
+                moveDownLabel = "Move down",
+                dragArea = ReorderDragArea.Row,
+            ) { parent, index, _ ->
+                if (index > 0) FinoraDivider(start = 14.dp, end = 14.dp)
+                ListRow(
+                    icon = { RoundIcon(AppIcons.Receipt, scheme.primary) },
+                    title = parent,
+                    subtitle = null,
+                    trailing = { ReorderHandle(Modifier.dragHandle()) },
+                    modifier = Modifier.reorderRow(),
+                )
+                val kids = children.getValue(parent)
+                // Beside the parent's row, inside its slot: the lifted parent carries its subtree.
+                ReorderableColumn(
+                    items = kids,
+                    key = { it },
+                    onMove = { from, to -> children = children + (parent to kids.moved(from, to)) },
+                    moveUpLabel = "Move up",
+                    moveDownLabel = "Move down",
+                    dragArea = ReorderDragArea.Row,
+                ) { child, _, _ ->
+                    FinoraDivider(start = 62.dp, end = 14.dp)
+                    ListRow(
+                        icon = { RoundIcon(AppIcons.Receipt, scheme.secondary) },
+                        title = child,
+                        subtitle = null,
+                        trailing = { ReorderHandle(Modifier.dragHandle()) },
+                        modifier = Modifier.reorderRow().padding(start = 24.dp),
+                    )
+                }
+            }
         }
         Text("Slices", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
