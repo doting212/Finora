@@ -1,90 +1,46 @@
 name: Release
 
-# Push a tag like v1.2.0 to run all tests, then build a signed release APK and publish it as a
-# GitHub Release. The release job runs only if both test jobs pass.
+# Push a tag like v1.2.0 to run all tests (ci.yml), then publish a signed release APK as a
+# GitHub Release. The signed APK builds while the tests run; the publish job runs only if the
+# tests and the build both pass.
 on:
   push:
     tags: [ 'v*' ]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  unit-tests:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Signing secrets live in the "release" environment, so only this job can read them.
+    environment: release
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Run unit tests
+      # versionCode comes from the version (major * 10000 + minor * 100 + patch, see
+      # app/build.gradle.kts), so the tag must be a plain vMAJOR.MINOR.PATCH.
+      - name: Check tag format
         run: |
-          chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH (minor and patch below 100)"
+            exit 1
+          fi
 
-      - name: Upload test reports
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-reports
-          path: app/build/reports/tests/
+      - uses: actions/checkout@v7
 
-  instrumented-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v4
-
-      # Hardware acceleration for the emulator on Linux runners.
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run instrumented tests
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          # minSdk is 33. API 35 has a stable x86_64 image on CI.
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            chmod +x gradlew
-            ./gradlew :app:connectedDebugAndroidTest
-
-      - name: Upload test reports
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-test-reports
-          path: app/build/reports/androidTests/
-
-  release:
-    needs: [ unit-tests, instrumented-tests ]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Decode keystore
         run: echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
@@ -92,24 +48,41 @@ jobs:
       - name: Build release APK
         env:
           RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          # The keystore is PKCS12, so this one password opens the store and the key.
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleRelease \
-            -PversionCode=${{ github.run_number }} \
-            -PversionName=${GITHUB_REF_NAME#v}
-          mv app/build/outputs/apk/release/app-release.apk "finora-${GITHUB_REF_NAME}.apk"
+          ./gradlew :app:assembleRelease -PversionName="${GITHUB_REF_NAME#v}"
+          mkdir dist
+          mv app/build/outputs/apk/release/app-release.apk "dist/finora-${GITHUB_REF_NAME}.apk"
+          # R8 mapping, needed to turn obfuscated crash stack traces back into readable ones.
+          # It is attached to the release itself, because workflow artifacts expire.
+          cp app/build/outputs/mapping/release/mapping.txt "dist/finora-${GITHUB_REF_NAME}-mapping.txt"
+          (cd dist && sha256sum "finora-${GITHUB_REF_NAME}.apk" > "finora-${GITHUB_REF_NAME}.apk.sha256")
 
-      # R8 mapping file, needed to turn obfuscated crash stack traces back into readable ones.
-      - name: Upload R8 mapping
-        uses: actions/upload-artifact@v4
-        with:
-          name: mapping-${{ github.ref_name }}
-          path: app/build/outputs/mapping/release/mapping.txt
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v7
         with:
-          files: finora-*.apk
+          name: release-${{ github.ref_name }}
+          path: dist/
+          retention-days: 7
+
+  publish:
+    needs: [ tests, build ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-${{ github.ref_name }}
+          path: dist
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
           generate_release_notes: true

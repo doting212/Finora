@@ -28,10 +28,23 @@ android {
         applicationId = "com.yehor.finora"
         minSdk = 33
         targetSdk = 37
-        // CI passes -PversionCode=<run number> -PversionName=<tag without v> (release.yml).
-        // Other builds take versionName from the tag HEAD is on, else 0.0.0-dev.
-        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
-        versionName = (findProperty("versionName") as String?) ?: gitTagVersion
+        // CI passes -PversionName=<tag without v> (release.yml). Other builds take versionName
+        // from the tag HEAD is on, else 0.0.0-dev.
+        val resolvedVersionName = (findProperty("versionName") as String?) ?: gitTagVersion
+        versionName = resolvedVersionName
+        // versionCode comes from versionName: major * 10000 + minor * 100 + patch, so 1.2.0 is
+        // 10200 and every newer tag gets a bigger code (minor and patch must stay below 100).
+        // -PversionCode overrides it. Dev builds (0.0.0-dev) get 1.
+        versionCode = (findProperty("versionCode") as String?)?.toInt()
+            ?: Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(resolvedVersionName)
+                ?.destructured
+                ?.let { (major, minor, patch) ->
+                    require(minor.toInt() < 100 && patch.toInt() < 100) {
+                        "versionName $resolvedVersionName: minor and patch must be below 100"
+                    }
+                    major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt()
+                }
+            ?: 1
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -47,9 +60,12 @@ android {
         create("release") {
             if (releaseKeystore != null) {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                // The keystore is PKCS12. In PKCS12 keytool always gives the key the store's
+                // password, so one secret serves as both.
+                val password = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                storePassword = password
                 keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                keyPassword = password
             }
         }
     }

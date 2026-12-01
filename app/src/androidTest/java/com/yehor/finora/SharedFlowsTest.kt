@@ -77,7 +77,7 @@ class SharedFlowsTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        scope.cancelAndJoinBlocking()
         db.close()
     }
 

@@ -1,0 +1,52 @@
+version: 2
+
+# Weekly update PRs. Each one runs ci.yml like any other PR, so it merges only after the unit and
+# instrumented tests pass. Libraries that have to move together are grouped into one PR.
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    # A dependency goes to the first group that matches it, so the narrow groups come first.
+    groups:
+      # AGP is often tied to a Gradle and Kotlin version, so it gets its own PR.
+      android-gradle-plugin:
+        patterns:
+          - "com.android*"
+      # The Kotlin compiler, its plugins (compose, serialization) and KSP.
+      kotlin:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.google.devtools.ksp*"
+      kotlinx:
+        patterns:
+          - "org.jetbrains.kotlinx*"
+      hilt:
+        patterns:
+          - "com.google.dagger*"
+          - "androidx.hilt*"
+      test-libraries:
+        patterns:
+          - "junit*"
+          - "io.mockk*"
+          - "app.cash.turbine*"
+          - "androidx.test*"
+      androidx:
+        patterns:
+          - "androidx.*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns:
+          - "*"

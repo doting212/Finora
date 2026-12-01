@@ -94,7 +94,7 @@ Finora/
 │       └── androidTest/         # instrumented tests: DAOs, migrations, navigation
 ├── scripts/                     # seed DB, perf harness, MoneyManager import
 ├── docs/                        # PRD, design system, performance notes
-└── .github/workflows/           # tagged release pipeline
+└── .github/                     # CI, tagged release pipeline, Dependabot
 ```
 
 ___
@@ -137,15 +137,25 @@ Run from the repo root.
 
 ___
 
-## Release
+## CI and release
 
-| Trigger       | Pipeline                                                  | Output                        |
-|---------------|-----------------------------------------------------------|-------------------------------|
-| push tag `v*` | unit tests → instrumented tests (API 35 emulator) → build | signed APK on GitHub Releases |
+| Trigger                        | Pipeline                                                   | Output                        |
+|--------------------------------|------------------------------------------------------------|-------------------------------|
+| PR to `master`, push to it     | unit tests ‖ instrumented tests (API 35 emulator)          | required checks for merging   |
+| push tag `vX.Y.Z`              | the same tests ‖ signed build → publish once both pass     | signed APK on GitHub Releases |
+| push to `master` (build files) | full Gradle dependency graph sent to GitHub                | Dependabot security alerts    |
+| weekly (Dependabot)            | grouped update PRs for Gradle libraries and GitHub Actions | PRs that go through CI        |
 
-`versionName` comes from the tag (`v1.2.0` → `1.2.0`). Any untagged commit builds as `0.0.0-dev`.
-The R8 mapping file is kept as a workflow artifact for crash de-obfuscation.
-Pipeline: [`.github/workflows/release.yml`](.github/workflows/release.yml).
+A PR that only changes docs (`docs/`, `issues/`, `*.md`, `LICENSE`) skips the tests.
+`versionName` comes from the tag (`v1.2.0` → `1.2.0`); `versionCode` is
+`major * 10000 + minor * 100 + patch` (`1.2.0` → `10200`), so minor and patch stay below 100.
+Any untagged commit builds as `0.0.0-dev`. The release also carries the APK's SHA-256 and the R8
+mapping file for crash de-obfuscation.
+
+Release secrets (repository or `release` environment): `RELEASE_KEYSTORE_BASE64`,
+`RELEASE_KEYSTORE_PASSWORD` (the keystore is PKCS12, so it opens both the store and the key),
+`RELEASE_KEY_ALIAS`.
+Pipelines: [`.github/workflows/`](.github/workflows/), [`.github/dependabot.yml`](.github/dependabot.yml).
 
 ___
 

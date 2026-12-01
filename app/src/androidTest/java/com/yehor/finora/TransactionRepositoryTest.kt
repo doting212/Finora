@@ -33,7 +33,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
@@ -77,7 +76,7 @@ class TransactionRepositoryTest {
 
     @After
     fun tearDown() {
-        appScope.cancel()
+        appScope.cancelAndJoinBlocking()
         db.close()
     }
 

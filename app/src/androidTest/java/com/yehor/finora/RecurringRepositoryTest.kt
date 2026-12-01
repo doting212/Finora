@@ -38,7 +38,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -148,7 +147,7 @@ class RecurringRepositoryTest {
 
     @After
     fun tearDown() {
-        appScope.cancel()
+        appScope.cancelAndJoinBlocking()
         db.close()
     }
 

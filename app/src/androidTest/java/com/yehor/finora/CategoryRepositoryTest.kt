@@ -22,7 +22,6 @@ import com.yehor.finora.domain.model.OperationType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -52,7 +51,7 @@ class CategoryRepositoryTest {
 
     @After
     fun tearDown() {
-        appScope.cancel()
+        appScope.cancelAndJoinBlocking()
         db.close()
     }
 
