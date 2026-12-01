@@ -29,7 +29,9 @@ fun FinoraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalFinanceColors provides if (dark) DarkFinanceColors else LightFinanceColors) {
         MaterialTheme(colorScheme = colors, typography = FinoraTypography, shapes = FinoraShapes) {
             // Default text/icon colour for anything outside a Surface (Typography sets no colour).
-            CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content)
+            CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+                SystemHaptics(content)
+            }
         }
     }
 }
