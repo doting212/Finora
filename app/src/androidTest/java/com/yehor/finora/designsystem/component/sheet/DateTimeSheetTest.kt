@@ -1,11 +1,16 @@
 package com.yehor.finora.designsystem.component.sheet
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.theme.PreviewTheme
@@ -32,20 +37,24 @@ class DateTimeSheetTest {
         var confirmed: Pair<LocalDate, LocalTime>? = null
         rule.setContent {
             PreviewTheme(false) {
-                DateTimeContent(
-                    date = today,
-                    time = LocalTime.of(23, 59),
-                    maxDate = today,
-                    now = LocalDateTime.of(2026, 11, 25, 14, 0),
-                    onConfirm = { d, t -> confirmed = d to t },
-                )
+                // Scrolls like DateTimeSheet does, so the confirm button is reachable on a small
+                // screen (the CI emulator is 320x640).
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DateTimeContent(
+                        date = today,
+                        time = LocalTime.of(23, 59),
+                        maxDate = today,
+                        now = LocalDateTime.of(2026, 11, 25, 14, 0),
+                        onConfirm = { d, t -> confirmed = d to t },
+                    )
+                }
             }
         }
-        rule.onNodeWithText(context.getString(R.string.date_time_future)).assertIsNotEnabled()
-        rule.onNodeWithContentDescription(yesterday.format(formatter)).performClick()
+        rule.onNodeWithText(context.getString(R.string.date_time_future)).performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithContentDescription(yesterday.format(formatter)).performScrollTo().performClick()
         rule.waitForIdle()
         val set = rule.onNodeWithText("23:59", substring = true)
-        set.assertIsEnabled()
+        set.performScrollTo().assertIsEnabled()
         set.performClick()
         assertEquals(yesterday to LocalTime.of(23, 59), confirmed)
     }
