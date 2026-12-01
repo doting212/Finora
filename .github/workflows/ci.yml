@@ -129,7 +129,10 @@ jobs:
           arch: x86_64
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
+          # Animations stay on: with animator scale 0 the app switches to reduce motion (rememberReduceMotion),
+          # and the wheel and calendar tests are written for normal motion. Compose tests drive
+          # their own clock, so animations do not slow them down.
+          disable-animations: false
           script: ./gradlew :app:connectedDebugAndroidTest
 
       - name: Upload test reports

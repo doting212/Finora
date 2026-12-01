@@ -85,6 +85,8 @@ fun Wheel(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentSelected by rememberUpdatedState(selected)
     val running = remember { intArrayOf(0) }
+    // The last row reported through onSelect (or already known to the caller).
+    val lastReported = remember { intArrayOf(selected.coerceIn(0, items.lastIndex)) }
     suspend fun scrollTo(index: Int) {
         val token = ++scrollToken[0]
         target = index
@@ -95,6 +97,10 @@ fun Wheel(
             completed = true
         } finally {
             running[0]--
+            // The caller already knows `index` (a tap reported it, or `selected` asked for it).
+            // An instant scroll (reduce motion) can set the new row and clear `target` before the
+            // collector sees `target`, which would report the row a second time.
+            if (completed) lastReported[0] = index
             // A scroll cancelled by a replacement keeps the marker (the collector must not report
             // its intermediate row); one cancelled by the user's own drag hands control back.
             if (scrollToken[0] == token && (completed || state.isScrollInProgress)) target = -1
@@ -111,14 +117,13 @@ fun Wheel(
         }
     }
     LaunchedEffect(state) {
-        var last = selected.coerceIn(0, items.lastIndex)
         snapshotFlow { centered.coerceIn(0, items.lastIndex) to target }.collect { (index, heading) ->
             if (heading >= 0) {
-                last = heading
+                lastReported[0] = heading
                 return@collect
             }
-            if (index != last) {
-                last = index
+            if (index != lastReported[0]) {
+                lastReported[0] = index
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 currentOnSelect(index)
             }
