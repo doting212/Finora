@@ -1,0 +1,33 @@
+name: Dependabot auto-merge
+
+# Turns on auto-merge (squash) for Dependabot PRs that only bump patch versions. GitHub merges
+# such a PR once the required checks (unit-tests, instrumented-tests) pass; if they fail, the PR
+# stays open. Minor and major bumps always wait for a manual merge.
+#
+# A merge done with GITHUB_TOKEN does not start other workflows, so CI and the dependency graph
+# do not run on master for these merges. dependency-graph.yml has a weekly schedule for that.
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # For a group PR, update-type is the biggest bump in the group.
+      - name: Enable auto-merge for patch updates
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
