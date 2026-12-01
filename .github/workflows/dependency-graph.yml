@@ -9,6 +9,11 @@ on:
       - 'gradle/**'
       - '**/*.gradle.kts'
       - 'gradle.properties'
+  # Dependabot patch PRs are merged with GITHUB_TOKEN (dependabot-auto-merge.yml), which does
+  # not trigger the push above, so the graph is also refreshed weekly (Tuesday 04:00 UTC, the
+  # day after Dependabot's Monday run).
+  schedule:
+    - cron: '0 4 * * 2'
   workflow_dispatch:
 
 permissions:

@@ -139,14 +139,17 @@ ___
 
 ## CI and release
 
-| Trigger                        | Pipeline                                                   | Output                        |
-|--------------------------------|------------------------------------------------------------|-------------------------------|
-| PR to `master`, push to it     | unit tests ‖ instrumented tests (API 35 emulator)          | required checks for merging   |
-| push tag `vX.Y.Z`              | the same tests ‖ signed build → publish once both pass     | signed APK on GitHub Releases |
-| push to `master` (build files) | full Gradle dependency graph sent to GitHub                | Dependabot security alerts    |
-| weekly (Dependabot)            | grouped update PRs for Gradle libraries and GitHub Actions | PRs that go through CI        |
+| Trigger                                | Pipeline                                                   | Output                        |
+|----------------------------------------|------------------------------------------------------------|-------------------------------|
+| PR to `master`, push to it             | unit tests ‖ instrumented tests (API 35 emulator)          | required checks for merging   |
+| push tag `vX.Y.Z`                      | the same tests ‖ signed build → publish once both pass     | signed APK on GitHub Releases |
+| push to `master` (build files), weekly | full Gradle dependency graph sent to GitHub                | Dependabot security alerts    |
+| weekly (Dependabot)                    | grouped update PRs for Gradle libraries and GitHub Actions | PRs that go through CI        |
+| Dependabot PR, patch bump              | auto-merge (squash) once the required checks pass          | merged without manual action  |
 
-A PR that only changes docs (`docs/`, `issues/`, `*.md`, `LICENSE`) skips the tests.
+`master` needs a PR (squash merge) with `unit-tests` and `instrumented-tests` green; only an
+admin can create, move or delete `v*` tags. A PR that only changes docs (`docs/`, `issues/`,
+`*.md`, `LICENSE`) skips the tests.
 `versionName` comes from the tag (`v1.2.0` → `1.2.0`); `versionCode` is
 `major * 10000 + minor * 100 + patch` (`1.2.0` → `10200`), so minor and patch stay below 100.
 Any untagged commit builds as `0.0.0-dev`. The release also carries the APK's SHA-256 and the R8
