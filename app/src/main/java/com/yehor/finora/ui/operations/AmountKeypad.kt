@@ -1,5 +1,6 @@
 package com.yehor.finora.ui.operations
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +56,9 @@ import java.math.BigDecimal
 object AmountKeypad {
     const val BACKSPACE = "⌫"
     const val DECIMAL = "."
+
+    /** The amount pad, row-major, 4 rows of 3 keys (the phone-calculator order, like the calculator pad). */
+    val PAD_KEYS: List<String> = listOf("7", "8", "9", "4", "5", "6", "1", "2", "3", "0", DECIMAL, BACKSPACE)
 
     /** Integer digits accepted from the keypad; larger amounts are out of range anyway. */
     const val MAX_INTEGER_DIGITS = 12
@@ -242,11 +247,13 @@ internal fun rememberAmountCaret(amountText: String, vararg inputs: Any?): Amoun
     return caret
 }
 
-private val DefaultKeyHeight = 58.dp
+internal val DefaultKeyHeight = 58.dp
 
 /**
- * The borderless 3×4 amount keypad: digits, the decimal key bottom-left and backspace bottom-right.
+ * The borderless 3×4 amount keypad ([AmountKeypad.PAD_KEYS]): 7 8 9 on top, then 0, the decimal key and backspace.
  * A press shows a circular wash and a slight springy shrink; long-pressing backspace clears the amount.
+ * With [calculator] it becomes the 5-row calculator pad ([AmountExpression.PAD_KEYS], 4 keys a row), where the
+ * decimal key is always enabled and `=` follows [equalsEnabled].
  */
 @Composable
 internal fun NumberPad(
@@ -257,16 +264,22 @@ internal fun NumberPad(
     modifier: Modifier = Modifier,
     /** Row height; short screens pass less, never below the 48dp touch target. */
     keyHeight: Dp = DefaultKeyHeight,
+    calculator: Boolean = false,
+    equalsEnabled: Boolean = true,
 ) {
-    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", AmountKeypad.DECIMAL, "0", AmountKeypad.BACKSPACE)
+    val keys = if (calculator) AmountExpression.PAD_KEYS else AmountKeypad.PAD_KEYS
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        keys.chunked(3).forEach { row ->
+        keys.chunked(if (calculator) AmountExpression.PAD_COLUMNS else 3).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { key ->
                     KeypadKey(
                         key = key,
                         decimalLabel = decimalLabel,
-                        enabled = key != AmountKeypad.DECIMAL || decimalEnabled,
+                        enabled = when (key) {
+                            AmountKeypad.DECIMAL -> decimalEnabled || calculator
+                            AmountExpression.EQUALS -> equalsEnabled
+                            else -> true
+                        },
                         onKey = onKey,
                         onClear = onClear,
                         keyHeight = keyHeight.coerceAtLeast(48.dp),
@@ -277,6 +290,23 @@ internal fun NumberPad(
         }
     }
 }
+
+/**
+ * The glyph and spoken description of a calculator key (operators, brackets, `%`, `AC`, `=`); digits, decimal and
+ * backspace have none. [lift] is an optical correction: brackets reach below the baseline, so centred text sits low.
+ */
+private data class OperatorKey(val glyph: String, @StringRes val description: Int, val lift: Dp = 0.dp)
+
+private val OperatorKeys = mapOf(
+    AmountExpression.PLUS to OperatorKey("+", R.string.calculator_key_plus),
+    AmountExpression.MINUS to OperatorKey("−", R.string.calculator_key_minus),
+    AmountExpression.TIMES to OperatorKey("×", R.string.calculator_key_times),
+    AmountExpression.DIVIDE to OperatorKey("÷", R.string.calculator_key_divide),
+    AmountExpression.CLEAR to OperatorKey("AC", R.string.calculator_key_clear),
+    AmountExpression.PARENS to OperatorKey("( )", R.string.calculator_key_parens, lift = 2.dp),
+    AmountExpression.PERCENT to OperatorKey("%", R.string.calculator_key_percent),
+    AmountExpression.EQUALS to OperatorKey("=", R.string.calculator_key_equals),
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -293,6 +323,8 @@ private fun KeypadKey(
     val backspaceLabel = stringResource(R.string.transaction_form_backspace)
     val isBackspace = key == AmountKeypad.BACKSPACE
     val isDecimal = key == AmountKeypad.DECIMAL
+    val operator = OperatorKeys[key]
+    val operatorLabel = operator?.let { stringResource(it.description) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val reduceMotion = rememberReduceMotion()
@@ -331,7 +363,10 @@ private fun KeypadKey(
                     null
                 },
             )
-            .semantics { if (isBackspace) contentDescription = backspaceLabel },
+            .semantics {
+                if (isBackspace) contentDescription = backspaceLabel
+                if (operatorLabel != null) contentDescription = operatorLabel
+            },
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -351,6 +386,12 @@ private fun KeypadKey(
                     modifier = Modifier.size(24.dp),
                 )
                 isDecimal && !enabled -> Unit
+                operator != null -> Text(
+                    operator.glyph,
+                    style = KeypadNumStyle,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else DisabledGlyphAlpha),
+                    modifier = Modifier.offset(y = -operator.lift),
+                )
                 else -> Text(
                     if (isDecimal) decimalLabel else key,
                     style = KeypadNumStyle,
@@ -360,3 +401,5 @@ private fun KeypadKey(
         }
     }
 }
+
+private const val DisabledGlyphAlpha = 0.38f

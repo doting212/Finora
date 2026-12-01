@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -192,7 +195,9 @@ private fun amountFontSize(length: Int, max: TextUnit): TextUnit {
 /**
  * The huge amount: a muted sign, the typed number with its decimals dimmed, then the symbol ("−1 234.50 $").
  * [label] is an optional caption above it (the transfer's "They receive"). With a [caret] (the keypad screen),
- * tapping the number places the keypad's caret at the nearest character boundary and draws it there.
+ * tapping the number places the keypad's caret at the nearest character boundary and draws it there. While the
+ * [calculator] is open, its expression is shown on one line above the amount and carries the caret instead
+ * (tap to place, same look); the amount then only shows the live result.
  */
 @Composable
 internal fun EditorAmount(
@@ -204,6 +209,7 @@ internal fun EditorAmount(
     label: String? = null,
     maxFontSize: TextUnit = 56.sp,
     caret: AmountCaret? = null,
+    calculator: AmountCalculatorState? = null,
 ) {
     val formatted = editorAmountDisplay(amountText, currencySymbol, symbols)
     // The space before the symbol does not count towards the size steps.
@@ -218,12 +224,32 @@ internal fun EditorAmount(
         if (label != null) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        val calculating = calculator?.active == true
+        if (calculator != null && calculating) {
+            val expression = calculator.expression
+            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            Text(
+                AmountExpression.format(expression, symbols.groupingSeparator, symbols.decimalSeparator),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { layout = it },
+                modifier = Modifier
+                    .endClipped()
+                    .textCaret(
+                        shown = calculator.caretShown,
+                        displayOffset = AmountExpression.rawToDisplay(expression, calculator.caret, symbols.groupingSeparator),
+                        onTap = { calculator.place(AmountExpression.displayToRaw(expression, it, symbols.groupingSeparator)) },
+                    ) { layout },
+            )
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         ) {
             if (sign.isNotEmpty()) Text(sign, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (caret == null) {
+            if (caret == null || calculating) {
                 AmountText(formatted, style = style, color = color, animate = false)
             } else {
                 var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -233,32 +259,45 @@ internal fun EditorAmount(
                     color = color,
                     animate = false,
                     onTextLayout = { layout = it },
-                    modifier = Modifier.amountCaret(caret, amountText) { layout },
+                    modifier = Modifier.textCaret(
+                        shown = caret.shown,
+                        displayOffset = AmountKeypad.rawToDisplay(amountText, caret.indexIn(amountText)),
+                        onTap = { caret.place(amountText, AmountKeypad.displayToRaw(amountText, it)) },
+                    ) { layout },
                 )
             }
         }
     }
 }
 
+/** One-line content that stays centred while it fits and shows its end (clipping the start) once it does not. */
+private fun Modifier.endClipped(): Modifier = this
+    .clipToBounds()
+    .layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+        val width = placeable.width.coerceAtMost(constraints.maxWidth)
+        layout(width, placeable.height) { placeable.place(width - placeable.width, 0) }
+    }
+
 /**
- * Tap-to-place and drawing of the keypad [caret] on the amount's text. Offsets of the laid-out text are
- * display offsets; [AmountKeypad.displayToRaw] / [AmountKeypad.rawToDisplay] convert them, and a tap on the
- * space or symbol after the number lands at its end. The caret is a 2dp primary bar that blinks
+ * Tap-to-place and drawing of a keypad caret on one line of text (the amount, or the calculator's expression).
+ * [displayOffset] is the caret's offset in the laid-out text; [onTap] gets the display offset nearest to a tap and
+ * maps it back to the caller's raw text. The caret is a 2dp primary bar, drawn only while [shown], that blinks
  * (static with reduce motion) and stays solid for a moment after each move.
  */
 @Composable
-private fun Modifier.amountCaret(
-    caret: AmountCaret,
-    amountText: String,
+private fun Modifier.textCaret(
+    shown: Boolean,
+    displayOffset: Int,
+    onTap: (Int) -> Unit,
     layout: () -> TextLayoutResult?,
 ): Modifier {
-    val text by rememberUpdatedState(amountText)
-    val displayOffset = AmountKeypad.rawToDisplay(amountText, caret.indexIn(amountText))
+    val tap by rememberUpdatedState(onTap)
     val reduceMotion = rememberReduceMotion()
     var visible by remember { mutableStateOf(true) }
-    LaunchedEffect(caret.shown, reduceMotion, displayOffset, amountText) {
+    LaunchedEffect(shown, reduceMotion, displayOffset) {
         visible = true
-        if (!caret.shown || reduceMotion) return@LaunchedEffect
+        if (!shown || reduceMotion) return@LaunchedEffect
         while (true) {
             delay(CaretBlinkMillis)
             visible = !visible
@@ -266,17 +305,16 @@ private fun Modifier.amountCaret(
     }
     val color = MaterialTheme.colorScheme.primary
     return this
-        .pointerInput(caret) {
+        .pointerInput(Unit) {
             detectTapGestures { position ->
                 val result = layout() ?: return@detectTapGestures
-                val offset = result.getOffsetForPosition(position)
-                caret.place(text, AmountKeypad.displayToRaw(text, offset))
+                tap(result.getOffsetForPosition(position))
             }
         }
         .drawWithContent {
             drawContent()
             val result = layout()
-            if (!caret.shown || !visible || result == null) return@drawWithContent
+            if (!shown || !visible || result == null) return@drawWithContent
             val rect = result.getCursorRect(displayOffset.coerceIn(0, result.layoutInput.text.length))
             val width = CaretWidth.toPx()
             drawRect(color, topLeft = Offset(rect.left - width / 2, rect.top), size = Size(width, rect.height))
@@ -288,14 +326,20 @@ private val CaretWidth = 2.dp
 
 /** The account pill under the amount: icon, name, balance and ⇅; tapping it opens the account picker. */
 @Composable
-internal fun AccountSelectorPill(account: Account?, balance: Money?, symbols: DecimalFormatSymbols, onClick: () -> Unit) {
+internal fun AccountSelectorPill(
+    account: Account?,
+    balance: Money?,
+    symbols: DecimalFormatSymbols,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val name = account?.name ?: stringResource(R.string.transaction_form_account)
     val changeAccount = stringResource(R.string.transaction_form_change_account)
     val interaction = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
+        modifier = modifier
             .heightIn(min = 48.dp)
             .pressScale(interaction)
             .clip(PillShape)
@@ -326,17 +370,29 @@ internal fun AccountSelectorPill(account: Account?, balance: Money?, symbols: De
     }
 }
 
-/** The +10/+25/+50 quick-add pills and, while an amount is typed, the clear pill. */
+/**
+ * The +10/+25/+50 quick-add pills and the clear pill while an amount is typed (both only with [showAmountPills]),
+ * then an optional [trailing] pill (the calculator toggle, which keeps its place while the calculator is open).
+ */
 @Composable
-internal fun QuickAmountRow(amountText: String, currencySymbol: String, onAmountChange: (String) -> Unit) {
+internal fun QuickAmountRow(
+    amountText: String,
+    currencySymbol: String,
+    onAmountChange: (String) -> Unit,
+    showAmountPills: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(10, 25, 50).forEach { inc ->
-            SmallPill(label = quickAmountLabel(inc, currencySymbol), onClick = { onAmountChange(AmountKeypad.add(amountText, inc)) })
+        if (showAmountPills) {
+            listOf(10, 25, 50).forEach { inc ->
+                SmallPill(label = quickAmountLabel(inc, currencySymbol), onClick = { onAmountChange(AmountKeypad.add(amountText, inc)) })
+            }
         }
-        if (amountText.isNotEmpty()) {
+        if (showAmountPills && amountText.isNotEmpty()) {
             val clear = stringResource(R.string.transaction_form_clear_amount)
             SmallPill(label = null, onClick = { onAmountChange("") }, modifier = Modifier.semantics { contentDescription = clear }, icon = AppIcons.Close)
         }
+        trailing?.invoke()
     }
 }
 
