@@ -340,7 +340,7 @@ fun WaveChart(
             }
         }
         val sel = selectedIndex
-        if (showSelection && sel != null && w > 0f) {
+        if (showSelection && w > 0f) {
             val shape = RoundedCornerShape(12.dp)
             Text(
                 label(sel),
