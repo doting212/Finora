@@ -1,10 +1,10 @@
 package com.yehor.finora.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -15,6 +15,7 @@ import androidx.navigation3.runtime.result.rememberResultEventBus
 import androidx.navigation3.runtime.result.rememberResultEventBusNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
 
 /**
  * Shows Home's history plus the current tab's ([FinoraNavigator.visibleEntries]).
@@ -40,7 +41,9 @@ fun FinoraNavDisplay(
         key(tab) {
             val entries = navigator.history(tab).mapIndexed { index, route ->
                 val entry = entryProvider(route)
-                NavEntry(route, contentKey = "$tab/$index/$route", metadata = entry.metadata) { entry.Content() }
+                NavEntry(route, contentKey = "$tab/$index/$route", metadata = entry.metadata) {
+                    CompositionLocalProvider(LocalEntryTab provides tab) { entry.Content() }
+                }
             }
             rememberDecoratedNavEntries(
                 entries,

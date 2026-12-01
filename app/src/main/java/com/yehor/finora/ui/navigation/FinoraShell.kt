@@ -47,6 +47,7 @@ import com.yehor.finora.ui.navigation.entries.dashboardEntries
 import com.yehor.finora.ui.navigation.entries.moreEntries
 import com.yehor.finora.ui.navigation.entries.statisticsEntries
 import com.yehor.finora.ui.navigation.entries.transactionsEntries
+import kotlinx.coroutines.delay
 
 @Composable
 fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
@@ -58,6 +59,7 @@ fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
     // Full-screen forms with their own bottom CTA hide the bar (FinoraRoute.showsBottomBar).
     val showBottomBar = navigator.currentRoute.showsBottomBar
     val fabController = remember { ShellFabController() }
+    val fabRegistration = fabController.registrationFor(navigator.currentTab)
     var showMore by remember { mutableStateOf(false) }
 
     val outcome = shellViewModel.restoreOutcome
@@ -139,7 +141,7 @@ fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
                     onLongSelect = { index -> navigator.quickAction(Tab.entries[index]) },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
-                ShellFabHost(fabController)
+                ShellFabHost(fabRegistration)
             }
 
             // Drawn after the FAB host so it stays on top; lifted over the FAB while a screen binds one.
@@ -149,7 +151,7 @@ fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(
-                        bottom = if (showBottomBar) shellSnackbarBottom(fabBound = fabController.registration != null) else 0.dp,
+                        bottom = if (showBottomBar) shellSnackbarBottom(fabBound = fabRegistration != null) else 0.dp,
                     ),
             )
         }
@@ -192,19 +194,50 @@ private fun BottomFade(modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .height(96.dp + inset)
-            .background(Brush.verticalGradient(listOf(Color.Transparent, background.copy(alpha = BottomFadeAlpha)))),
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Transparent,
+                        background.copy(alpha = BottomFadeAlpha)
+                    )
+                )
+            ),
     )
 }
 
 /** Strength of [BottomFade] at the screen edge. */
 private const val BottomFadeAlpha = 0.6f
 
+/** How long a left tab's FAB stays shown while the new tab's screen may still bind its own. */
+private const val BIND_GRACE_MS = 150L
+
+/** How long the hidden FAB stays composed afterwards, for its slide-out. */
+private const val HIDE_ANIMATION_MS = 500L
+
 /** Renders the FAB registered by the current screen; owns the speed-dial expanded state and scroll-driven mode. */
 @Composable
-private fun ShellFabHost(controller: ShellFabController) {
-    val registration = controller.registration ?: return
+private fun ShellFabHost(current: ShellFabRegistration?) {
+    // On a tab switch the new tab is current a few frames before its screen binds. The last FAB stays as it is
+    // for that gap, so a tab with its own FAB swaps it in place; a tab that binds none (Home) sees it slide
+    // out after the gap, then it leaves composition.
+    var held by remember { mutableStateOf(current) }
+    var hiding by remember { mutableStateOf(false) }
+    LaunchedEffect(current) {
+        if (current != null) {
+            held = current
+            hiding = false
+        } else {
+            delay(BIND_GRACE_MS)
+            hiding = true
+            delay(HIDE_ANIMATION_MS)
+            held = null
+        }
+    }
+    val registration = current ?: held ?: return
+    val hidden = current == null && hiding
     var mode by remember { mutableStateOf(FabMode.EXTENDED) }
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(hidden) { if (hidden) expanded = false }
 
     LaunchedEffect(registration.listState) {
         val list = registration.listState
@@ -232,7 +265,7 @@ private fun ShellFabHost(controller: ShellFabController) {
         })
     }
     AddFab(
-        mode = mode,
+        mode = if (hidden) FabMode.HIDDEN else mode,
         expanded = expanded,
         onToggle = { if (dial == null) registration.onClick() else expanded = !expanded },
         label = registration.label,
