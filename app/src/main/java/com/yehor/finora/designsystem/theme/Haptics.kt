@@ -45,11 +45,14 @@ fun SystemHaptics(content: @Composable () -> Unit) {
         }
     }
 
-    if (enabled) {
-        content()
-    } else {
-        CompositionLocalProvider(LocalHapticFeedback provides NoHaptics, content = content)
-    }
+    // Always provide the local and swap only its value: branching around `content()` would give the
+    // two cases different group keys, so flipping the setting would rebuild the whole app tree and
+    // drop all remembered state (back stack, scroll, open sheets, typed input).
+    val platform = LocalHapticFeedback.current
+    CompositionLocalProvider(
+        LocalHapticFeedback provides if (enabled) platform else NoHaptics,
+        content = content,
+    )
 }
 
 @Suppress("DEPRECATION") // Still the value the "Touch feedback" switch writes; no replacement API exposes it.
