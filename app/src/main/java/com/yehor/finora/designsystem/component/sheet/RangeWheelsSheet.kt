@@ -182,7 +182,7 @@ internal fun RangeWheelsContent(
 /** Saves a calendar range as its two ends (LocalDate is Serializable; the end may be null). */
 private val RangeSaver: Saver<CalendarMode.Range, Any> = listSaver(
     save = { listOf(it.start, it.end) },
-    restore = { CalendarMode.Range(it[0] as LocalDate, it[1] as LocalDate?) },
+    restore = { CalendarMode.Range(it[0] as LocalDate, it[1]) },
 )
 
 private val YearsSaver: Saver<List<Int>, Any> = listSaver(save = { it }, restore = { it })

@@ -2,13 +2,12 @@ package com.yehor.finora.ui.analytics
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -16,17 +15,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -297,7 +298,12 @@ private fun PeriodKind.sheetLabelRes(): Int = when (this) {
     PeriodKind.CUSTOM -> R.string.period_custom_range
 }
 
-/** R5, R6, R9 and the native-scope note. */
+/**
+ * R5, R6, R9 and the native-scope note. The rates line is always shown in display scope, even for
+ * periods with nothing converted (then without the date), and always takes the height of the dated
+ * variant, so paging between periods doesn't make the content below jump even when that variant
+ * wraps (locale, font scale).
+ */
 @Composable
 fun ConversionNote(info: ConversionInfo, scope: CurrencyScope, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -309,9 +315,21 @@ fun ConversionNote(info: ConversionInfo, scope: CurrencyScope, modifier: Modifie
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             is CurrencyScope.Display -> {
-                if (info.converted) {
+                val fetchedAt = info.oldestFetchedAt
+                val now = remember { System.currentTimeMillis() }
+                val dated =
+                    stringResource(R.string.analytics_note_converted, formatDate(fetchedAt ?: now))
+                Box {
+                    // Invisible dated text reserves its height for the shorter undated variant.
                     Text(
-                        stringResource(R.string.analytics_note_converted, formatDate(info.oldestFetchedAt)),
+                        dated,
+                        Modifier
+                            .alpha(0f)
+                            .clearAndSetSemantics {},
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        if (info.converted && fetchedAt != null) dated else stringResource(R.string.analytics_note_rates),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

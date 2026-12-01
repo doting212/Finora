@@ -10,7 +10,7 @@ import java.time.LocalDate
 class PeriodHolderTest {
     private val today = LocalDate.of(2026, 11, 20)
     private fun holder(saved: SavedStateHandle = SavedStateHandle(), initial: PeriodState? = null) =
-        PeriodHolder(saved, initial) { today }
+        PeriodHolder(saved, initial, today = { today })
 
     @Test
     fun startsAtThisMonth() {
@@ -76,5 +76,20 @@ class PeriodHolderTest {
         h.resetToDefault()
         assertEquals(PeriodState(), h.period.value)
         assertEquals(PeriodState(), holder(saved).period.value)
+    }
+
+    @Test
+    fun ownDefaultIsUsedAtStartAndOnReset() {
+        val last30 = PeriodState.custom(LocalDate.of(2026, 10, 22), today)
+        val h = PeriodHolder(
+            SavedStateHandle(),
+            null,
+            today = { today },
+            default = { PeriodState.lastDays(30, it) })
+        assertEquals(last30, h.period.value)
+        assertEquals(last30, h.defaultState())
+        h.select(PeriodKind.WEEK)
+        h.resetToDefault()
+        assertEquals(last30, h.period.value)
     }
 }

@@ -5,9 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +35,8 @@ fun shellSnackbarBottom(fabBound: Boolean): Dp =
 /** A screen's FAB registration. */
 @Stable
 class ShellFabRegistration(
+    /** The tab whose history holds the registering screen; the FAB shows only while that tab is current. */
+    val tab: Tab?,
     val listState: LazyListState,
     val items: List<SpeedDialItem>?,
     val label: String,
@@ -50,8 +51,12 @@ class ShellFabRegistration(
  */
 @Stable
 class ShellFabController {
-    var registration by mutableStateOf<ShellFabRegistration?>(null)
-        private set
+    /**
+     * One slot per tab. A tab's screen can stay composed (its exit transition) after the user has left and
+     * come back to it, so it never rebinds; meanwhile another tab's screen binds. A single shared slot lost
+     * the first registration that way, and the tab came back without its FAB.
+     */
+    private val registrations = mutableStateMapOf<Tab?, ShellFabRegistration>()
 
     /**
      * Registers a FAB. With [items] == null a tap calls [onClick] directly; otherwise it opens the speed dial.
@@ -59,19 +64,31 @@ class ShellFabController {
      * Dispose the returned handle to clear the registration (a newer registration is left untouched).
      */
     fun bind(
+        tab: Tab?,
         listState: LazyListState,
         items: List<SpeedDialItem>?,
         label: String,
         onLongClick: (() -> Unit)?,
         onClick: () -> Unit,
     ): DisposableHandle {
-        val mine = ShellFabRegistration(listState, items, label, onLongClick, onClick)
-        registration = mine
-        return DisposableHandle { if (registration === mine) registration = null }
+        val mine = ShellFabRegistration(tab, listState, items, label, onLongClick, onClick)
+        registrations[tab] = mine
+        return DisposableHandle { if (registrations[tab] === mine) registrations.remove(tab) }
     }
+
+    /**
+     * The registration to render on [currentTab]. A screen leaves composition only after its exit
+     * transition, so its registration outlives the switch; looking up by tab hides its FAB the moment
+     * the user switches to a tab that binds none (e.g. Home).
+     */
+    fun registrationFor(currentTab: Tab): ShellFabRegistration? =
+        registrations[currentTab] ?: registrations[null]
 }
 
 val LocalShellFab = staticCompositionLocalOf { ShellFabController() }
+
+/** The tab whose history holds the current nav entry; provided by [FinoraNavDisplay]. */
+val LocalEntryTab = staticCompositionLocalOf<Tab?> { null }
 
 /** Opens the More sheet. */
 val LocalOpenMore = staticCompositionLocalOf<() -> Unit> { {} }
@@ -90,11 +107,13 @@ fun BindShellFab(
     onClick: () -> Unit,
 ) {
     val controller = LocalShellFab.current
+    val tab = LocalEntryTab.current
     val latestOnClick by rememberUpdatedState(onClick)
     val latestOnLongClick by rememberUpdatedState(onLongClick)
     val hasLongClick = onLongClick != null
-    DisposableEffect(controller, listState, items, label, hasLongClick) {
+    DisposableEffect(controller, tab, listState, items, label, hasLongClick) {
         val handle = controller.bind(
+            tab,
             listState,
             items,
             label,

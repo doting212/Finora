@@ -124,16 +124,18 @@ class StatisticsViewModel @AssistedInject constructor(
     /** The root passes `StatisticsPreset(EXPENSES)`; a preset passes its own start values. */
     @AssistedFactory interface Factory : KeyedFactory<StatisticsPreset, StatisticsViewModel>
 
+    /** Starts at the last 30 days, so the first days of a month do not open on a near-empty chart. */
     private val periodHolder = PeriodHolder(
         savedState,
         route.period?.let(PeriodStateCodec::decode),
-        environment::today,
+        today = environment::today,
+        default = { today -> PeriodState.lastDays(DEFAULT_DAYS, today) },
     )
 
     /** The current period as a key string, for a screen opened from this one. */
     fun periodKey(): String = PeriodStateCodec.encode(periodHolder.period.value)
 
-    /** Back to This month, and the trend preview dropped. */
+    /** Back to the last 30 days, and the trend preview dropped. */
     fun resetPeriod() {
         preview.value = null
         periodHolder.resetToDefault()
@@ -142,7 +144,7 @@ class StatisticsViewModel @AssistedInject constructor(
     /** Re-tap: every control and the own period back to a fresh start; open presets and analytics stay. */
     override fun resetToDefault(): TabSnapshot? {
         val snapshot = StatisticsSnapshot(_controls.value, periodHolder.period.value)
-        if (snapshot.controls == defaultControls() && snapshot.period == PeriodState()) return null
+        if (snapshot.controls == defaultControls() && snapshot.period == periodHolder.defaultState()) return null
         change { defaultControls() }
         resetPeriod()
         return snapshot
@@ -561,6 +563,7 @@ class StatisticsViewModel @AssistedInject constructor(
         private const val KEY_TAG_FILTER = "stats_tag_filter"
         private const val KEY_TAG_MEASURE = "stats_tag_measure"
         private const val TAG_RECENT = 5
+        private const val DEFAULT_DAYS = 30
         private const val PREVIEW_THROTTLE_MS = 50L
     }
 }
