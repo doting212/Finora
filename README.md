@@ -193,4 +193,5 @@ ___
 
 - Tests must pass on both unit and instrumented suites before a release tag.
 - New UI goes through the shared components in `designsystem/`; see the design system doc.
+- Report security problems privately, see [SECURITY.md](SECURITY.md).
 - Licensed under [MIT](LICENSE). Use it freely, keep the copyright notice for **Yehor Karabanov**.
