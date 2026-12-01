@@ -2,13 +2,11 @@ package com.yehor.finora.ui.analytics
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -16,8 +14,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -297,7 +295,11 @@ private fun PeriodKind.sheetLabelRes(): Int = when (this) {
     PeriodKind.CUSTOM -> R.string.period_custom_range
 }
 
-/** R5, R6, R9 and the native-scope note. */
+/**
+ * R5, R6, R9 and the native-scope note. The rates line is always shown in display scope, even for
+ * periods with nothing converted (then without the date), so paging between periods doesn't make
+ * the content below jump.
+ */
 @Composable
 fun ConversionNote(info: ConversionInfo, scope: CurrencyScope, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -309,13 +311,16 @@ fun ConversionNote(info: ConversionInfo, scope: CurrencyScope, modifier: Modifie
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             is CurrencyScope.Display -> {
-                if (info.converted) {
-                    Text(
-                        stringResource(R.string.analytics_note_converted, formatDate(info.oldestFetchedAt)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                val fetchedAt = info.oldestFetchedAt
+                Text(
+                    if (info.converted && fetchedAt != null) {
+                        stringResource(R.string.analytics_note_converted, formatDate(fetchedAt))
+                    } else {
+                        stringResource(R.string.analytics_note_rates)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (info.outdated) {
                     Text(
                         stringResource(R.string.valuation_outdated, formatDate(info.oldestFetchedAt)),

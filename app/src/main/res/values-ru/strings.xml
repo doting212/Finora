@@ -751,6 +751,7 @@
     <string name="analytics_scope_native">Только %1$s</string>
     <string name="analytics_note_native">Только счета в %1$s, без конвертации.</string>
     <string name="analytics_note_converted">Конвертация по сегодняшним курсам, обновлено %1$s</string>
+    <string name="analytics_note_rates">Конвертация по сегодняшним курсам</string>
     <string name="analytics_note_overflow">Некоторые суммы слишком велики для сложения.</string>
     <plurals name="analytics_operations">
         <item quantity="one">%1$d операция</item>

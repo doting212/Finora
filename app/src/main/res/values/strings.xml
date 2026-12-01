@@ -741,6 +741,7 @@
     <string name="analytics_scope_native">%1$s only</string>
     <string name="analytics_note_native">Only %1$s accounts, shown without conversion.</string>
     <string name="analytics_note_converted">Converted at today\'s rates, updated %1$s.</string>
+    <string name="analytics_note_rates">Converted at today\'s rates.</string>
     <string name="analytics_note_overflow">Some amounts are too large to add up.</string>
     <plurals name="analytics_operations">
         <item quantity="one">%1$d transaction</item>
