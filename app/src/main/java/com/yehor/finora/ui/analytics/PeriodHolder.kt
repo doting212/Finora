@@ -30,15 +30,17 @@ object PeriodStateCodec {
 
 /**
  * The period of one statistics screen. Created by the screen's ViewModel and kept in its
- * [SavedStateHandle], so it survives process death. [initial] only applies when nothing is saved.
+ * [SavedStateHandle], so it survives process death. [initial] only applies when nothing is saved;
+ * without it the screen starts at [default], which a reset also goes back to.
  */
 class PeriodHolder(
     private val savedState: SavedStateHandle,
     initial: PeriodState?,
     private val today: () -> LocalDate = { LocalDate.now() },
+    private val default: (today: LocalDate) -> PeriodState = { PeriodState() },
 ) {
     private val _period = MutableStateFlow(
-        savedState.get<String>(KEY)?.let(PeriodStateCodec::decode) ?: initial ?: PeriodState(),
+        savedState.get<String>(KEY)?.let(PeriodStateCodec::decode) ?: initial ?: defaultState(),
     )
     val period: StateFlow<PeriodState> = _period.asStateFlow()
 
@@ -55,7 +57,10 @@ class PeriodHolder(
 
     fun shift(delta: Int) = set(_period.value.shifted(delta, today()))
 
-    fun resetToDefault() = set(PeriodState())
+    /** What a fresh start shows, as of today. */
+    fun defaultState(): PeriodState = default(today())
+
+    fun resetToDefault() = set(defaultState())
 
     companion object {
         const val KEY = "period_state"

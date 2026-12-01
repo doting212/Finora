@@ -49,6 +49,7 @@ import java.time.ZoneId
 class StatisticsResetTest {
     private val today = LocalDate.of(2026, 11, 20)
     private val zone = ZoneId.of("UTC")
+    private val last30Days = PeriodState.custom(LocalDate.of(2026, 10, 22), today)
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -57,7 +58,7 @@ class StatisticsResetTest {
     private fun newViewModel(): StatisticsViewModel {
         val clock = mockk<AnalyticsClock> {
             every { days() } returns flowOf(today)
-            every { now() } returns 0L
+            every { now() } returns today.atStartOfDay(zone).toInstant().toEpochMilli()
             every { zone() } returns zone
             every { firstDayOfWeek() } returns DayOfWeek.MONDAY
         }
@@ -119,7 +120,14 @@ class StatisticsResetTest {
         fresh.state.onEach { }.launchIn(backgroundScope)
         assertEquals(fresh.state.first { it.env != null }.controls, vm.state.first { it.env != null }.controls)
         assertEquals(StatsControls(), vm.state.first { it.env != null }.controls)
-        assertEquals(PeriodState(), vm.periodState())
+        assertEquals(last30Days, vm.periodState())
+    }
+
+    @Test
+    fun freshStartShowsTheLast30Days() = runTest {
+        val vm = newViewModel()
+        vm.state.onEach { }.launchIn(backgroundScope)
+        assertEquals(last30Days, vm.periodState())
     }
 
     @Test

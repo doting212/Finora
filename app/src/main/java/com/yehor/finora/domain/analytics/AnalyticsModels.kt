@@ -55,6 +55,9 @@ data class PeriodState(
 
     companion object {
         fun preset(kind: PeriodKind) = PeriodState(kind = kind)
+
+        /** The custom range of the last [days] days, today included. */
+        fun lastDays(days: Int, today: LocalDate) = custom(today.minusDays(days - 1L), today)
         fun custom(start: LocalDate, end: LocalDate) =
             if (end.isBefore(start)) PeriodState(PeriodKind.CUSTOM, customStart = start, customEnd = start)
             else PeriodState(PeriodKind.CUSTOM, customStart = start, customEnd = end)

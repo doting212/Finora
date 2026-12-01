@@ -48,7 +48,7 @@ class StatisticsViewModelPeriodTest {
     private fun newViewModel(route: StatisticsPreset, firstDate: LocalDate? = null): StatisticsViewModel {
         val clock = mockk<AnalyticsClock> {
             every { days() } returns flowOf(today)
-            every { now() } returns 0L
+            every { now() } returns today.atStartOfDay(zone).toInstant().toEpochMilli()
             every { zone() } returns zone
             every { firstDayOfWeek() } returns DayOfWeek.MONDAY
         }
@@ -84,15 +84,16 @@ class StatisticsViewModelPeriodTest {
         val first = newViewModel(StatisticsPreset(StatsTab.EXPENSES))
         val second = newViewModel(StatisticsPreset(StatsTab.EXPENSES))
         listOf(first, second).forEach { it.state.onEach { }.launchIn(backgroundScope) }
-        assertEquals(PeriodState(), first.periodState())
-        assertEquals(PeriodState(), second.periodState())
+        val start = PeriodState.lastDays(30, today)
+        assertEquals(start, first.periodState())
+        assertEquals(start, second.periodState())
 
         first.selectPeriod(PeriodKind.YEAR)
         first.shiftPeriod(-1)
 
         assertEquals(PeriodState(PeriodKind.YEAR, offset = -1), first.state.value.env?.periodState)
-        assertEquals(PeriodState(), second.state.value.env?.periodState)
-        assertEquals(PeriodState(), second.periodKey().let(PeriodStateCodec::decode))
+        assertEquals(start, second.state.value.env?.periodState)
+        assertEquals(start, second.periodKey().let(PeriodStateCodec::decode))
     }
 
     @Test
