@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.designsystem.motion.PressScale
@@ -37,6 +38,8 @@ fun ListRow(
     onLongClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     role: Role? = null,
+    /** `FontWeight.SemiBold` for money rows (a transaction, a schedule), so they match `TransactionRow`. */
+    titleWeight: FontWeight? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val clickable = if (onClick != null || onLongClick != null) {
@@ -66,6 +69,7 @@ fun ListRow(
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = titleWeight,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
