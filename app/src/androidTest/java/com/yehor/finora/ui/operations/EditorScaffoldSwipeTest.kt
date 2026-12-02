@@ -2,8 +2,8 @@ package com.yehor.finora.ui.operations
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -46,9 +47,10 @@ class EditorScaffoldSwipeTest {
                 EditorScaffold(
                     stage = stage,
                     onStageChange = { stage = it },
-                    topBar = { Box(Modifier.height(48.dp)) },
+                    topBar = { Box(Modifier.testTag("bar").fillMaxWidth().height(48.dp)) },
                     amount = { Box(Modifier.height(120.dp)) },
-                    keypad = { Box(Modifier.testTag("key").size(80.dp).clickable { clicks++ }) },
+                    // As wide as the screen, so a swipe can start and end on the same key.
+                    keypad = { Box(Modifier.testTag("key").fillMaxWidth().height(80.dp).clickable { clicks++ }) },
                     shelfScroll = rememberScrollState(),
                     shelfContent = {},
                     shelfFooter = {},
@@ -75,7 +77,8 @@ class EditorScaffoldSwipeTest {
     @Test
     fun swipeOverAKeyDoesNotPressIt() {
         setContent()
-        rule.onNodeWithTag("key").performTouchInput { swipe(centerLeft + Offset(10f, 0f), centerRight + Offset(400f, 0f)) }
+        // Starts and ends inside the key: only the claim cancels its click.
+        rule.onNodeWithTag("key").performTouchInput { swipe(Offset(width * 0.1f, centerY), Offset(width * 0.6f, centerY)) }
         assertEquals(0, clicks)
         assertEquals(listOf(SwipeDirection.PREVIOUS), swipes)
     }
@@ -92,14 +95,17 @@ class EditorScaffoldSwipeTest {
         setContent()
         stage = EditorStage.DETAILS
         rule.waitForIdle()
-        rule.onRoot().performTouchInput { swipeLeft() }
+        // The top bar band is not covered by the shelf, so only the stage check stops this swipe.
+        rule.onNodeWithTag("bar").performTouchInput { swipeLeft() }
         assertTrue(swipes.isEmpty())
     }
 
     @Test
-    fun nullOnSwipeIsOff() {
+    fun nullOnSwipeLeavesKeysClickable() {
         setContent(swipeOn = false)
-        rule.onRoot().performTouchInput { swipeLeft() }
-        assertEquals(EditorStage.AMOUNT, stage)
+        rule.onNodeWithTag("bar").performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("key").performTouchInput { click() }
+        assertTrue(swipes.isEmpty())
+        assertEquals(1, clicks)
     }
 }

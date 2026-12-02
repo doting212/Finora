@@ -66,8 +66,14 @@ internal class EditorController(
     val hasUnsavedChanges: Boolean
         get() = if (isTransfer) transferState.hasUnsavedChanges else state.hasUnsavedChanges
 
-    fun changeMode(new: EditorMode) {
+    /**
+     * Switches the tab. The other tab's amount is only taken when this one's is empty; with [carryAmount] (the keypad
+     * calculator is open and moves along) the amount always follows, so the open expression and the amount match.
+     */
+    fun changeMode(new: EditorMode, carryAmount: Boolean = false) {
         if (isEdit || new == mode) return
+        val leavingTransfer = isTransfer
+        val carried = if (leavingTransfer) transferState.sentText else state.amountText
         when {
             new == EditorMode.TRANSFER -> {
                 // Decided before the prefill, which itself makes the transfer tab differ from its baseline.
@@ -97,6 +103,9 @@ internal class EditorController(
                 transferSelected = false
             }
             else -> viewModel.onKindChange(if (new == EditorMode.INCOME) TransactionKind.INCOME else TransactionKind.EXPENSE)
+        }
+        if (carryAmount && leavingTransfer != isTransfer) {
+            if (isTransfer) transferViewModel.onSentChange(carried) else viewModel.onAmountChange(carried)
         }
     }
 

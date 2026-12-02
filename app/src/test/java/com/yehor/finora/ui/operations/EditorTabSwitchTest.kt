@@ -182,4 +182,41 @@ class EditorTabSwitchTest {
         e.transferVm.onSentChange("5")
         assertTrue(e.transferVm.state.value.hasUnsavedChanges)
     }
+
+    @Test fun openCalculatorCarriesItsAmountIntoAFilledTransfer() = runTest {
+        val e = editor(backgroundScope)
+        e.vm.onAmountChange("40")
+        e.controller.changeMode(EditorMode.TRANSFER)
+        e.controller.changeMode(EditorMode.EXPENSE)
+        e.vm.onAmountChange("45") // the calculator wrote 40+5 live
+
+        e.controller.changeMode(EditorMode.TRANSFER, carryAmount = true)
+
+        assertEquals("45", e.controller.transferState.sentText)
+    }
+
+    @Test fun openCalculatorCarriesItsAmountIntoAFilledExpense() = runTest {
+        val e = editor(backgroundScope)
+        e.controller.changeMode(EditorMode.TRANSFER)
+        e.transferVm.onSentChange("40")
+        e.controller.changeMode(EditorMode.INCOME)
+        e.controller.changeMode(EditorMode.TRANSFER)
+        e.transferVm.onSentChange("45")
+
+        e.controller.changeMode(EditorMode.INCOME, carryAmount = true)
+
+        assertEquals("45", e.controller.state.amountText)
+    }
+
+    @Test fun closedCalculatorKeepsTheFilledAmount() = runTest {
+        val e = editor(backgroundScope)
+        e.vm.onAmountChange("40")
+        e.controller.changeMode(EditorMode.TRANSFER)
+        e.controller.changeMode(EditorMode.EXPENSE)
+        e.vm.onAmountChange("45")
+
+        e.controller.changeMode(EditorMode.TRANSFER)
+
+        assertEquals("40", e.controller.transferState.sentText)
+    }
 }

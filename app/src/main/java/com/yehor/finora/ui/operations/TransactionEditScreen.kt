@@ -80,12 +80,20 @@ internal fun ScaffoldedEditor(
     transferViewModel: TransferEditViewModel,
 ) {
     val mode = controller.mode
+    // Expense, Income and the sent amount share one calculator; the received amount gets a fresh one per visit.
+    val sentCalculator = rememberAmountCalculator()
+    val receivedCalculator = rememberAmountCalculator(controller.isTransfer, controller.transferTarget)
+    val calculator = when (calculatorKey(controller.isTransfer, controller.transferTarget)) {
+        TransferTarget.SENT -> sentCalculator
+        TransferTarget.RECEIVED -> receivedCalculator
+    }
+    val changeMode: (EditorMode) -> Unit = { controller.changeMode(it, carryAmount = sentCalculator.active) }
     val topBar: @Composable () -> Unit = {
         EditorTopBar(
             mode = mode,
             isEdit = isEdit,
             onClose = onBack,
-            onModeChange = controller::changeMode,
+            onModeChange = changeMode,
             onDuplicate = onDuplicate?.let { duplicate ->
                 { controller.operationId?.let { duplicate(it, controller.mode) } }
             },
@@ -93,14 +101,13 @@ internal fun ScaffoldedEditor(
         )
     }
     val overlay: @Composable () -> Unit = { FinoraSnackbarHost(controller.snackbarHostState) }
-    val calculator = rememberAmountCalculator(calculatorKey(controller.isTransfer, controller.transferTarget))
     val haptics = LocalHapticFeedback.current
     val onSwipe: ((SwipeDirection) -> Unit)? = if (isEdit) {
         null
     } else {
         { direction ->
             controller.mode.neighbour(direction)?.let {
-                controller.changeMode(it)
+                changeMode(it)
                 haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
             }
         }
