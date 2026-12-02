@@ -166,4 +166,11 @@ class DesignSystemBoundaryTest {
                 Regex("""\b(fadeIn|fadeOut|expandVertically|shrinkVertically|expandHorizontally|shrinkHorizontally|expandIn|shrinkOut|scaleIn|scaleOut|animateContentSize)\(\)""")
                     .containsMatchIn(it.readText())
             }.map { it.name })
+
+    // SizeTransform without its spec lambda animates the size on Compose's default spring.
+    @Test
+    fun `ui and designsystem give every SizeTransform a spec`() =
+        assertEquals(
+            emptyList<String>(),
+            motionFiles().filter { Regex("""\bSizeTransform\([^)]*\)(?!\s*\{)""").containsMatchIn(it.readText()) }.map { it.name })
 }

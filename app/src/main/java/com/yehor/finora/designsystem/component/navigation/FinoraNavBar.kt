@@ -28,15 +28,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -71,6 +74,9 @@ private val BarInnerPadding = 7.dp
 private val ItemSpacing = 2.dp
 private val InactiveLabelPadding = 6.dp
 private val MinLabelSize = 9.sp
+private val ActivePillPadding = 12.dp
+private val ActiveIconSize = 20.dp
+private val ActiveLabelGap = 6.dp
 
 /**
  * Floating 56dp pill nav bar. Inactive items show a 20dp icon with a one-line `labelSmall` label
@@ -97,7 +103,20 @@ fun FinoraNavBar(
     ) {
         val inactiveStyle = MaterialTheme.typography.labelSmall
         val inactiveLabelSize = sharedLabelSize(items.map { it.label }, inactiveStyle, inactiveLabelWidth(maxWidth, items.size))
-        Row(
+        val activeStyle = MaterialTheme.typography.labelMedium
+        val activeWidth = activeLabelWidth(maxWidth, items.size)
+        val reduce = rememberReduceMotion()
+        // The weights are read only while measuring the bar (NavBarLayout), never in composition: a tab switch
+        // re-places the items each frame of the spring instead of recomposing the whole bar.
+        val weights = items.indices.map { index ->
+            animateFloatAsState(
+                targetValue = if (index == selectedIndex) ActiveWeight else 1f,
+                animationSpec = if (reduce) snap() else FinoraMotion.settle(),
+                label = "navWeight",
+            )
+        }
+        NavBarLayout(
+            weights = weights,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
@@ -105,18 +124,14 @@ fun FinoraNavBar(
                 .background(scheme.surfaceContainer, PillShape)
                 .border(hairline(MaterialTheme.finance.isDark), PillShape)
                 .padding(horizontal = BarInnerPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ItemSpacing),
         ) {
-            val reduce = rememberReduceMotion()
             items.forEachIndexed { index, item ->
                 val active = index == selectedIndex
-                val weight by animateFloatAsState(
-                    targetValue = if (active) ActiveWeight else 1f,
-                    animationSpec = if (reduce) snap() else FinoraMotion.settle(),
-                    label = "navWeight",
-                )
-                val container by animateColorAsState(
+                // One size per label, worked out once for the pill's settled width: the label never re-fits its text
+                // on each frame of the pill growing.
+                val activeLabelSize = sharedLabelSize(listOf(item.label), activeStyle, activeWidth)
+                // Read only in the pill's draw (below): the colour fade repaints, it does not recompose.
+                val container = animateColorAsState(
                     if (active) scheme.primaryContainer else scheme.primaryContainer.copy(alpha = 0f),
                     animationSpec = if (reduce) snap() else FinoraMotion.settle(),
                     label = "navPill",
@@ -127,7 +142,6 @@ fun FinoraNavBar(
                 // SegmentedPill), so the touch feedback is pill-shaped, not the rectangular hit box.
                 Box(
                     modifier = Modifier
-                        .weight(weight.coerceAtLeast(0.1f))
                         .height(48.dp)
                         .semantics { selected = active }
                         .combinedClickable(
@@ -146,17 +160,17 @@ fun FinoraNavBar(
                             .height(42.dp)
                             .pressScale(interaction)
                             .clip(PillShape)
-                            .background(container, PillShape)
+                            .drawBehind { drawRect(container.value) }
                             .indication(interaction, ripple()),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = ActivePillPadding), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = if (active) item.selectedIcon else item.icon,
                                 contentDescription = null,
                                 tint = content,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(ActiveIconSize),
                             )
                             // Takes only the width left in the pill, so a long label or a large font scale
                             // shrinks the text (down to 9sp, then an ellipsis) instead of spilling past both edges.
@@ -170,14 +184,12 @@ fun FinoraNavBar(
                                     FinoraMotion.settle()
                                 ),
                             ) {
-                                val style = MaterialTheme.typography.labelMedium
                                 BasicText(
                                     item.label,
-                                    style = style.copy(color = content),
+                                    style = activeStyle.copy(color = content, fontSize = activeLabelSize),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    autoSize = TextAutoSize.StepBased(minFontSize = MinLabelSize, maxFontSize = style.fontSize, stepSize = 0.5.sp),
-                                    modifier = Modifier.padding(start = 6.dp),
+                                    modifier = Modifier.padding(start = ActiveLabelGap),
                                 )
                             }
                         }
@@ -200,6 +212,42 @@ fun FinoraNavBar(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Width the active tab's label gets beside its icon once the pill has grown, for a bar [barWidth] wide. */
+private fun activeLabelWidth(barWidth: Dp, itemCount: Int): Dp {
+    if (itemCount == 0) return barWidth
+    val inner = barWidth - BarInnerPadding * 2 - ItemSpacing * (itemCount - 1)
+    val pill = inner * ActiveWeight / ((itemCount - 1) + ActiveWeight)
+    return pill - ActivePillPadding * 2 - ActiveIconSize - ActiveLabelGap
+}
+
+/**
+ * Lays the tab items out in a row, each as wide as its share of [weights] (the gaps are [ItemSpacing]), centred
+ * vertically. The weights are read here, in measure, so their animation re-places the items without recomposing.
+ */
+@Composable
+private fun NavBarLayout(weights: List<State<Float>>, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val spacing = ItemSpacing.roundToPx()
+        val available = (constraints.maxWidth - spacing * (measurables.size - 1)).coerceAtLeast(0)
+        val shares = measurables.indices.map { weights.getOrNull(it)?.value?.coerceAtLeast(0.1f) ?: 1f }
+        val total = shares.sum()
+        var used = 0
+        val placeables = measurables.mapIndexed { index, measurable ->
+            // The last item takes what rounding left, so the row always fills the bar exactly.
+            val width = if (index == measurables.lastIndex) available - used else (available * shares[index] / total).toInt()
+            used += width
+            measurable.measure(Constraints.fixedWidth(width.coerceAtLeast(0)).copy(maxHeight = constraints.maxHeight))
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            var x = 0
+            placeables.forEach { placeable ->
+                placeable.place(x, (constraints.maxHeight - placeable.height) / 2)
+                x += placeable.width + spacing
             }
         }
     }

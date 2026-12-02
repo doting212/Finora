@@ -51,6 +51,10 @@ import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -159,11 +163,59 @@ fun DetailsSheet(
             drag.offset.animateTo(0f, FinoraMotion.settle(), initialVelocity = velocity * slope)
         }
     }
-    val dragState = rememberDraggableState { delta ->
+    fun moveBy(delta: Float) {
         drag.travel += delta
         val target = place(drag.travel)
         snapJob[0]?.cancel()
         snapJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.offset.snapTo(target) }
+    }
+    /** The finger let go at [velocity] px/s (down is positive): fly off and dismiss, or spring back. */
+    suspend fun release(velocity: Float) {
+        // Land the last finger position first, so nothing queued can cancel the release.
+        snapJob[0]?.cancel()
+        drag.offset.snapTo(place(drag.travel))
+        val dismisses = sheetDragDismisses(
+            offset = drag.offset.value,
+            velocity = velocity,
+            dismissDistance = dismissDistance,
+            dismissVelocity = dismissVelocity,
+            keepVelocity = keepVelocity,
+        )
+        if (dismisses && confirmDismiss()) {
+            if (!reduceMotionDrag && drag.heightPx > 0f) {
+                drag.offset.animateTo(
+                    drag.heightPx,
+                    FinoraMotion.settle(),
+                    initialVelocity = velocity.coerceAtLeast(minFlyOutVelocity),
+                )
+            }
+            onDismiss()
+        } else {
+            springBack(velocity)
+        }
+    }
+    val dragState = rememberDraggableState { delta -> moveBy(delta) }
+    // Pulling down on content already scrolled to its top drags the sheet, the usual way to close a sheet; pushing
+    // back up lifts the sheet to rest before the content scrolls again. A content fling never dismisses on its own.
+    val contentDrag = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.UserInput || available.y >= 0f || drag.travel <= 0f) return Offset.Zero
+            val used = maxOf(available.y, -drag.travel)
+            moveBy(used)
+            return Offset(0f, used)
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+            moveBy(available.y)
+            return Offset(0f, available.y)
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (drag.travel == 0f && drag.offset.value == 0f) return Velocity.Zero
+            release(available.y)
+            return available
+        }
     }
     val fill = MaterialTheme.colorScheme.surfaceContainerLow
 
@@ -211,34 +263,7 @@ fun DetailsSheet(
                             drag.travel =
                                 if (at >= 0f) at else rubberBandInverse(at, overscrollLimit)
                         },
-                        onDragStopped = { velocity ->
-                            // Land the last finger position first, so nothing queued can cancel the release.
-                            snapJob[0]?.cancel()
-                            drag.offset.snapTo(place(drag.travel))
-                            val dismisses = sheetDragDismisses(
-                                offset = drag.offset.value,
-                                velocity = velocity,
-                                dismissDistance = dismissDistance,
-                                dismissVelocity = dismissVelocity,
-                                keepVelocity = keepVelocity,
-                            )
-                            if (dismisses) {
-                                if (confirmDismiss()) {
-                                    if (!reduceMotionDrag && drag.heightPx > 0f) {
-                                        drag.offset.animateTo(
-                                            drag.heightPx,
-                                            FinoraMotion.settle(),
-                                            initialVelocity = velocity.coerceAtLeast(minFlyOutVelocity),
-                                        )
-                                    }
-                                    onDismiss()
-                                } else {
-                                    springBack(velocity)
-                                }
-                            } else {
-                                springBack(velocity)
-                            }
-                        },
+                        onDragStopped = { velocity -> release(velocity) },
                     ),
             ) {
                 Box(
@@ -265,6 +290,7 @@ fun DetailsSheet(
             Column(
                 Modifier
                     .weight(1f, fill = false)
+                    .nestedScroll(contentDrag)
                     .verticalScroll(scroll)
                     .padding(top = 8.dp),
                 content = content,

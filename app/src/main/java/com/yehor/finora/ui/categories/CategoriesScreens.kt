@@ -2,7 +2,7 @@ package com.yehor.finora.ui.categories
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
@@ -170,7 +170,12 @@ internal fun CategoriesContent(
     onMove: (SiblingGroup, Int, Int) -> Unit = { _, _, _ -> },
     onFinishReorder: () -> Unit = {},
 ) {
-    val groups = remember(state.rows) { CategoryListLogic.groups(state.rows) }
+    // The whole tree, collapsed subtrees included, so a parent's children expand and collapse in place.
+    val fullRows = remember(state.tree, state.type, state.expanded) {
+        CategoryListLogic.fullRows(state.tree, state.type, state.expanded)
+    }
+    val shown = remember(fullRows, state.expanded) { CategoryListLogic.shownIds(fullRows, state.expanded) }
+    val groups = remember(fullRows) { CategoryListLogic.groups(fullRows) }
     val reduceMotion = rememberReduceMotion()
     val listState = rememberLazyListState()
 
@@ -224,11 +229,7 @@ internal fun CategoriesContent(
                 }
             } else {
                 item(key = "tree") {
-                    GroupedCard(
-                        if (reduceMotion) Modifier else Modifier.animateContentSize(
-                            FinoraMotion.settle()
-                        )
-                    ) {
+                    GroupedCard {
                         if (state.reordering) {
                             CategoryReorderTree(
                                 nodes = state.tree.rootsOf(state.type),
@@ -248,14 +249,27 @@ internal fun CategoriesContent(
                                     // Keyed by id: expanding a parent inserts rows without re-running (or
                                     // handing their menu/chevron state to) every row below it.
                                     key(row.category.id) {
-                                        CategoryListRow(
-                                            row = row,
-                                            subcategories = state.tree.node(row.category.id)?.children?.size ?: 0,
-                                            onToggle = { onToggle(row.category.id) },
-                                            onAddChild = { onAdd(row.category.type, row.category.id) },
-                                            onEdit = { onEdit(row.category.id) },
-                                            onDelete = { onDelete(row.category.id) },
-                                        )
+                                        val content: @Composable () -> Unit = {
+                                            CategoryListRow(
+                                                row = row,
+                                                subcategories = state.tree.node(row.category.id)?.children?.size ?: 0,
+                                                onToggle = { onToggle(row.category.id) },
+                                                onAddChild = { onAdd(row.category.type, row.category.id) },
+                                                onEdit = { onEdit(row.category.id) },
+                                                onDelete = { onDelete(row.category.id) },
+                                            )
+                                        }
+                                        if (row.level == 0) {
+                                            content()
+                                        } else {
+                                            // A child row opens and shuts in place with its parent; a collapsed one
+                                            // composes nothing.
+                                            AnimatedVisibility(
+                                                visible = row.category.id in shown,
+                                                enter = FinoraMotion.expandIn(reduceMotion),
+                                                exit = FinoraMotion.collapseOut(reduceMotion),
+                                            ) { content() }
+                                        }
                                     }
                                 }
                             }

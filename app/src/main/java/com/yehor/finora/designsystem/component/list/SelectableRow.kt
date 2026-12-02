@@ -136,12 +136,8 @@ fun SelectableRow(
         if (disabledReason != null) {
             AnimatedVisibility(
                 visible = reasonShown && !look.toggles,
-                enter = if (reduceMotion) EnterTransition.None else expandVertically(FinoraMotion.settle()) + fadeIn(
-                    FinoraMotion.fade()
-                ),
-                exit = if (reduceMotion) ExitTransition.None else shrinkVertically(FinoraMotion.settle()) + fadeOut(
-                    FinoraMotion.reducedFade()
-                ),
+                enter = FinoraMotion.expandIn(reduceMotion),
+                exit = FinoraMotion.collapseOut(reduceMotion),
             ) {
                 Text(
                     disabledReason,

@@ -196,9 +196,17 @@ an unnamed spring).
   `fade()` (250ms), `reducedFade()` (150ms, the reduce-motion stand-in for a slide, and fade-outs),
   `keyWash()` (220ms), `grow()` (300ms, ranking and split bars), `drill()` (280ms) and `drillOut()`
   (140ms), `chartDraw()` (`CHART_DRAW_MS` = 500), `livePulse()` and `pulseRest()`, plus `DrillShift`
-  (30dp). Exits are faster than enters. Only `navigation/NavTransitions.kt` keeps its own specs; a
+  (30dp), `tabSlide()` (critically damped, medium-low stiffness: a swipe's tab slide and the lean riding
+  it), `expandIn(reduce)` / `collapseOut(reduce)` (a section opening in place: height on `settle()` with
+  `fade()` in, `reducedFade()` out; a short fade only under reduce motion; used by archived accounts,
+  the Statistics fold row, the filters hint, `SelectableRow`'s reason and the category tree) and
+  `LazyItemScope.listItemMotion(reduce, fadeIn)` (`animateItem`: slides to a new place on `settle()`,
+  fades in on `fade()` and out on `reducedFade()`; `fadeIn = false` where a paged placeholder changes
+  key; used by the transaction rows and summary, Home's Upcoming and Recent, and the Recurring
+  sections). Exits are faster than enters. Only `navigation/NavTransitions.kt` keeps its own specs; a
   test fails on any other `tween(` / `spring(` / `infiniteRepeatable(`, or a bare `fadeIn()` /
-  `expandVertically()` / `animateContentSize()` and the like, in `ui/` or `designsystem/`.
+  `expandVertically()` / `animateContentSize()` and the like, or a `SizeTransform` without its spec
+  lambda, in `ui/` or `designsystem/`.
 - **Press**: `Modifier.pressScale(interactionSource, scale)` with `FinoraMotion.press`. Scale is
   relative to size, so it comes in two steps (`PressScale`): `BUTTON` (0.96, the default) for
   buttons, pills, chips, tiles and icon targets; `ROW` (0.985) for full-width rows and cards, where
@@ -211,25 +219,40 @@ an unnamed spring).
   account, stat, tag-ranking, history and picker rows, the editor shelf rows. Keypad keys scale with
   their own circular wash.
 - **Sheets**: `FinoraSheet` uses M3's `ModalBottomSheet` motion (slide + scrim fade, drag to
-  dismiss). The editor shelf drags down to the keypad; its amount block shrinks and grows with the$1  same `editorEnter()` / `editorExit()` as the shelf's slide, and grows back in step with a drag down. `DetailsSheet` drags 1:1, rubber-bands above rest, and hands the release
+  dismiss). The editor shelf drags down to the keypad; its amount block shrinks and grows with the
+  same `editorEnter()` / `editorExit()` as the shelf's slide, and grows back in step with a drag down. `DetailsSheet` drags 1:1, rubber-bands above rest, and hands the release
   velocity to
-  its fly-out or spring-back; its scrim fades with the drag.
+  its fly-out or spring-back; its scrim fades with the drag. Pulling down on its content when that is
+  already scrolled to the top drags the sheet too (nested scroll), and pushing back up lifts the sheet
+  to rest before the content scrolls; a content fling never dismisses by itself.
 - **FAB**: extend/collapse on scroll, hide on fast fling (slide down + fade, never below 0.9 scale,
   `settle()`), rotate + staggered speed dial (`FinoraMotion.bouncy` to open, `settle()` to close; dial rows grow from 0.9 out of
   the FAB, origin bottom-end).
 - **Charts**: wave draws in left to right (`chartDraw()`) on first show and data change;
   `chartDraw()` is for a whole chart drawing in, while a single bar changing length uses `grow()`
   (above); paging slides; the scrub marker glides between tapped points on `settle()` (it marks
-  money, so it never overshoots) and follows a hold-and-drag scrub with no lag; the live point$1  pulses while its screen is on top and settled (`rememberScreenLive()`, Home and Statistics alike).
+  money, so it never overshoots) and follows a hold-and-drag scrub with no lag; the trend chart's pan
+  leaves a drag it cannot follow (toward the future at today's edge) to the tab swipe
+  (`WaveGestures.canPan`), gives with a rubber band (0.1 width) when a pan pushes on past today and
+  springs back on release, and a flicked pan glides on with exponential decay (friction 1.5, from
+  0.3 widths/s; none under reduce motion) before it commits; the live point
+  pulses while its screen is on top and settled (`rememberScreenLive()`, Home and Statistics alike).
 - **Numbers**: hero `AmountText` rolls on value change.
 - **Lists**: Statistics drill-down shifts horizontally by `DrillShift` while it fades (an opened
   category shows a back pill, a `FilterPill` with `AppIcons.Previous` reading "All categories" or
   the parent's name, then a category header with its icon, name, share of the period and level
   total, then the rows, then a fold row "N more with no spending" that expands the empty
-  subcategories in height; no breadcrumb); archived section and category tree expand in height;
+  subcategories in height; no breadcrumb; the back pill, header and split change level together
+  with the rows, inside the same transition, which is a `reducedFade()` crossfade under reduce
+  motion); archived section and category tree expand in height (the tree keeps every row composed
+  and opens and shuts each child row in place, `CategoryListLogic.fullRows` / `shownIds`);
   chevrons rotate with a spring; ranking and split bars grow.
 - **Calendar**: `CalendarPicker` changes month with a horizontal slide (pager; arrows animate the page, snap under reduce motion); the month grid crossfades in and out (`FinoraMotion.fade()`, `reducedFade()` under reduce motion).
-- **Nav**: the active pill morphs between tabs (`settle()`, no overshoot); page dots stretch. Screen
+- **Nav**: the active pill morphs between tabs (`settle()`, no overshoot); its width is read only while
+  measuring the bar and its colour only while drawing, so a tab switch re-places and repaints the
+  items without recomposing the bar; each active label's size is fitted once to the settled pill
+  (no per-frame auto-size); page dots stretch. Re-tapping a tab scrolls to the top (instantly under
+  reduce motion). Screen
   changes fade through (`NavTransitions`): the old screen fades out in 90ms, the new one fades in
   over 210ms with `EaseOut` while settling from 0.98 scale (fade only under reduce motion);
   predictive back is a plain 200ms crossfade.
@@ -243,8 +266,12 @@ an unnamed spring).
   past the claim, the content leans with it under rubber-band resistance
   (`designsystem/gesture/Resistance.kt`; at most 12% of the width, 6% toward an end with no
   neighbour, `hasPrevious` / `hasNext`), and on release springs back with `settle()` carrying the
-  finger's velocity, so a committed swipe flows into the switch, which slides in the swipe's
-  direction (`NavTransitions`). Grabbed mid-spring, the lean carries on from where it is. Under
+  finger's velocity. A committed swipe ends the lean by its `SwipeCommit`: `SLIDE` (tabs) shrinks it on
+  the same `tabSlide()` spring the screens slide on, so they stay edge to edge and keep moving the
+  finger's way; `MIRROR` (editor kinds) flips it to the other side and settles it, so the new kind
+  arrives from where the finger pulled. A swipe toward an end with nothing there only springs back.
+  A horizontal scroller below (the Home chart pager, a chip row) keeps its drags; only when it is
+  already at its end as a drag starts does the drag fall through to the tab swipe (nested scroll). Grabbed mid-spring, the lean carries on from where it is. Under
   reduce motion there is no lean and the switch crossfades. A component that handles its own
   horizontal drag must consume its moves from its first move past touch slop so it never also
   switches tabs.
@@ -252,7 +279,7 @@ an unnamed spring).
       Expense → Income → Transfer (finger left) and back, no wrap, exactly like a tap on the kind
       pill, with the tab-swipe haptic. The keypad screen leans like a tab; its
       `HorizontalSwipeState` is remembered above the forms (`KindSwipe` in `EditorMode.kt`), so a
-      swipe to or from Transfer, which swaps the form, keeps the lean and settles it. Off on the
+      swipe to or from Transfer, which swaps the form, keeps the lean and settles it (`SwipeCommit.MIRROR`). Off on the
       Details shelf and when editing. An open keypad calculator stays open across the switch, and
       its amount moves with it.
   - **FAB long press**: repeat last (a prefilled editor, date now, nothing saved; a plain tap when there are no transactions or the dial is open).

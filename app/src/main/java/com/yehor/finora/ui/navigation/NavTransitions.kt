@@ -34,7 +34,6 @@ object NavTransitions {
     private const val FADE_IN_MS = 210
     private const val FADE_IN_SCALE = 0.98f
     private const val PREDICTIVE_MS = 200
-    private const val SLIDE_MS = 300
 
     enum class Kind { CROSSFADE, SLIDE_FROM_END, SLIDE_FROM_START }
 
@@ -63,13 +62,8 @@ object NavTransitions {
 
     private fun slide(fromEnd: Boolean): ContentTransform {
         val sign = if (fromEnd) 1 else -1
-        return slideInHorizontally(
-            tween(
-                SLIDE_MS,
-                easing = FinoraMotion.EaseOut
-            )
-        ) { sign * it } togetherWith
-                slideOutHorizontally(tween(SLIDE_MS, easing = FinoraMotion.EaseOut)) { -sign * it }
+        return slideInHorizontally(FinoraMotion.tabSlide()) { sign * it } togetherWith
+                slideOutHorizontally(FinoraMotion.tabSlide()) { -sign * it }
     }
 
     private fun transform(kind: Kind, reduceMotion: Boolean): ContentTransform = when (kind) {
@@ -93,5 +87,5 @@ object NavTransitions {
         { transform(kind(slide(), reduceMotion), reduceMotion) }
 
     val predictivePopTransitionSpec: AnimatedContentTransitionScope<Scene<FinoraRoute>>.(swipeEdge: Int) -> ContentTransform =
-        { fadeIn(tween(PREDICTIVE_MS)) togetherWith fadeOut(tween(PREDICTIVE_MS)) }
+        { fadeIn(tween(PREDICTIVE_MS, easing = FinoraMotion.EaseOut)) togetherWith fadeOut(tween(PREDICTIVE_MS, easing = FinoraMotion.EaseOut)) }
 }

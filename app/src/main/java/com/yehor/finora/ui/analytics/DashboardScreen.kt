@@ -48,6 +48,8 @@ import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
+import com.yehor.finora.designsystem.motion.listItemMotion
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.domain.analytics.UpcomingItem
@@ -107,6 +109,8 @@ fun DashboardContent(
     onAccountsChange: (Set<Long>) -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
+    // Upcoming comes and goes with its schedules: it fades, and Recent below slides instead of jumping.
+    val reduceMotion = rememberReduceMotion()
     // No FAB on Home (quick actions instead); the list keeps its last row clear of the floating bar.
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         val period = state.homePeriod
@@ -164,9 +168,9 @@ fun DashboardContent(
                 }
                 item(key = "quick") { QuickActions(state.canTransfer, actions) }
                 if (state.upcoming.hasActiveSchedules) {
-                    item(key = "upcoming") { UpcomingSection(state.upcoming, actions) }
+                    item(key = "upcoming") { Box(listItemMotion(reduceMotion)) { UpcomingSection(state.upcoming, actions) } }
                 }
-                item(key = "recent") { RecentSection(state.recent, state.accountFilterIds, actions) }
+                item(key = "recent") { Box(listItemMotion(reduceMotion)) { RecentSection(state.recent, state.accountFilterIds, actions) } }
             }
         }
     }

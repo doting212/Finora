@@ -537,12 +537,8 @@ private fun ArchivedSection(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = if (reduce) fadeIn(snap()) else expandVertically(FinoraMotion.settle()) + fadeIn(
-                FinoraMotion.fade()
-            ),
-            exit = if (reduce) fadeOut(snap()) else shrinkVertically(FinoraMotion.settle()) + fadeOut(
-                FinoraMotion.reducedFade()
-            ),
+            enter = FinoraMotion.expandIn(reduce),
+            exit = FinoraMotion.collapseOut(reduce),
         ) {
             GroupedCard(Modifier
                 .fillMaxWidth()

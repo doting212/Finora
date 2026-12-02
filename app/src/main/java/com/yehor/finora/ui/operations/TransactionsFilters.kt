@@ -241,8 +241,8 @@ internal fun FilterBar(
     }
     AnimatedVisibility(
         visible = amountHint && !amountEnabled,
-        enter = if (reduceMotion) EnterTransition.None else expandVertically(FinoraMotion.fade()),
-        exit = if (reduceMotion) ExitTransition.None else shrinkVertically(FinoraMotion.fade()),
+        enter = FinoraMotion.expandIn(reduceMotion),
+        exit = FinoraMotion.collapseOut(reduceMotion),
     ) {
         Text(
             stringResource(R.string.filter_amount_disabled_hint),

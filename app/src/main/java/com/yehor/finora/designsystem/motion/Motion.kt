@@ -1,6 +1,12 @@
 package com.yehor.finora.designsystem.motion
 
 import android.provider.Settings
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -14,6 +20,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -85,11 +92,45 @@ object FinoraMotion {
     /** Default critically damped spring (page dots, nav pill, FAB hide, chart marker, sizes). */
     fun <T> settle(): SpringSpec<T> = SpringSpec(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
 
+    /**
+     * A section opening in place (archived accounts, a fold row, a hint, a disabled reason): it grows in height on
+     * [settle] while it fades in. Under reduce motion only a short fade; the height is there at once.
+     */
+    fun expandIn(reduceMotion: Boolean): EnterTransition =
+        if (reduceMotion) fadeIn(reducedFade()) else expandVertically(settle()) + fadeIn(fade())
+
+    /** The way back for [expandIn]: shrinks on [settle] and fades out faster than it came in. */
+    fun collapseOut(reduceMotion: Boolean): ExitTransition =
+        if (reduceMotion) fadeOut(reducedFade()) else shrinkVertically(settle()) + fadeOut(reducedFade())
+
+    /**
+     * A tab switch by swipe: the screens slide on this critically damped spring, and the swipe's lean rides the same
+     * spring home, so the motion stays one piece and keeps going the finger's way.
+     */
+    fun <T> tabSlide(): SpringSpec<T> = SpringSpec(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
+
     /** Chevrons and other rotating indicators: a barely-there overshoot (damping 0.8). */
     fun <T> rotate(): SpringSpec<T> = SpringSpec(0.8f, Spring.StiffnessMediumLow)
 
     private fun spring(damping: Float, stiffness: Float) = SpringSpec<Float>(damping, stiffness)
 }
+
+/**
+ * A lazy list item's motion when rows are added, removed or reordered: it slides to its new place on
+ * [FinoraMotion.settle], fades in ([FinoraMotion.fade], unless [fadeIn] is false) and fades out faster
+ * ([FinoraMotion.reducedFade]). Use [fadeIn] false where an item can change key without being new (a paged
+ * placeholder turning into its row). None under reduce motion.
+ */
+fun LazyItemScope.listItemMotion(reduceMotion: Boolean, fadeIn: Boolean = true): Modifier =
+    if (reduceMotion) {
+        Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+    } else {
+        Modifier.animateItem(
+            fadeInSpec = if (fadeIn) FinoraMotion.fade() else null,
+            placementSpec = FinoraMotion.settle(),
+            fadeOutSpec = FinoraMotion.reducedFade(),
+        )
+    }
 
 /** How far a pressed element shrinks: [BUTTON] for pills and buttons, [ROW] for full-width rows and cards. */
 object PressScale {

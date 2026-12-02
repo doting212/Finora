@@ -19,9 +19,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sign
 
 /** Direction of a horizontal swipe: [PREVIOUS] steps back (finger moved right), [NEXT] steps forward (finger moved left). */
 enum class SwipeDirection { PREVIOUS, NEXT }
@@ -124,6 +131,31 @@ class HorizontalSwipeState internal constructor(private val scope: CoroutineScop
     internal fun release(velocity: Float) {
         scope.launch { offset.animateTo(0f, FinoraMotion.settle(), initialVelocity = velocity) }
     }
+
+    /** A swipe that switched: see [SwipeCommit]. [velocity] is the content's own velocity, as for [release]. */
+    internal fun commit(style: SwipeCommit, velocity: Float) {
+        scope.launch {
+            when (style) {
+                // The lean shrinks on the very spring the caller's slide runs on, so the two screens stay edge to
+                // edge and both keep moving the finger's way (no lean springing back against the slide).
+                SwipeCommit.SLIDE -> offset.animateTo(0f, FinoraMotion.tabSlide())
+                // The new content takes the mirror of the lean, so it arrives from the side the finger pulled toward.
+                SwipeCommit.MIRROR -> {
+                    offset.snapTo(-offset.value)
+                    offset.animateTo(0f, FinoraMotion.settle(), initialVelocity = velocity)
+                }
+            }
+        }
+    }
+}
+
+/** How a [horizontalSwipe]'s lean ends when the swipe switches. */
+enum class SwipeCommit {
+    /** The caller slides the content away ([FinoraMotion.tabSlide]); the lean rides along and ends with it (tabs). */
+    SLIDE,
+
+    /** The content changes in place (the editor's kinds); the lean flips to the other side and settles. */
+    MIRROR,
 }
 
 @Composable
@@ -166,6 +198,7 @@ fun Modifier.horizontalSwipe(
     hasPrevious: Boolean = true,
     hasNext: Boolean = true,
     state: HorizontalSwipeState? = null,
+    commit: SwipeCommit = SwipeCommit.SLIDE,
 ): Modifier = composed {
     val minFling = with(LocalDensity.current) { SWIPE_MIN_FLING_VELOCITY.toPx() }
     val minFlingDistance = with(LocalDensity.current) { SWIPE_MIN_FLING_DISTANCE.toPx() }
@@ -175,6 +208,77 @@ fun Modifier.horizontalSwipe(
     val currentOnNext by rememberUpdatedState(onNext)
     val currentHasPrevious by rememberUpdatedState(hasPrevious)
     val currentHasNext by rememberUpdatedState(hasNext)
+    val currentCommit by rememberUpdatedState(commit)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val widthPx = remember { floatArrayOf(0f) }
+    val nested = remember { NestedSwipe() }
+    fun nestedLimit(x: Float) = swipeFollowLimit(x, widthPx[0], currentHasPrevious, currentHasNext)
+    // A horizontal scroller (the Home chart pager, a chip row) owns its drags, so the pointer path gives up on them.
+    // Only when it is already at its end as the drag starts (its first move is left over) does the drag fall through
+    // here: the content leans, and the release swipes as usual. A scroller that moved keeps the whole drag.
+    val connection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            // Pushing back against the lean undoes it before the child scrolls again.
+            if (!nested.owned || nested.travel == 0f || available.x == 0f || sign(available.x) == sign(nested.travel)) {
+                return Offset.Zero
+            }
+            val used = if (abs(available.x) > abs(nested.travel)) -nested.travel else available.x
+            nested.lean(used)
+            return Offset(used, 0f)
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (!currentEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+            if (!nested.started) {
+                nested.started = true
+                nested.owned = available.x != 0f && consumed.x == 0f && abs(available.x) > abs(available.y)
+                if (nested.owned) nested.travel = rubberBandInverse(follow.offsetX, nestedLimit(follow.offsetX))
+            }
+            if (!nested.owned || available.x == 0f) return Offset.Zero
+            nested.lean(available.x)
+            return Offset(available.x, 0f)
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (!nested.owned) return Velocity.Zero
+            val travel = nested.travel
+            val decision = swipeDecision(
+                dx = travel,
+                dy = 0f,
+                velocityX = available.x,
+                width = widthPx[0],
+                minFlingVelocity = minFling,
+                minFlingDistance = minFlingDistance,
+            )
+            val switches = when (decision) {
+                SwipeDirection.NEXT -> currentHasNext
+                SwipeDirection.PREVIOUS -> currentHasPrevious
+                null -> false
+            }
+            if (!reduceMotion) {
+                val velocity = available.x * rubberBandSlope(travel, nestedLimit(travel))
+                if (switches) follow.commit(currentCommit, velocity) else follow.release(velocity)
+            }
+            nested.reset()
+            when (decision.takeIf { switches }) {
+                SwipeDirection.NEXT -> currentOnNext()
+                SwipeDirection.PREVIOUS -> currentOnPrevious()
+                null -> Unit
+            }
+            // The scroller only settles where it already is.
+            return available
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            nested.reset()
+            return Velocity.Zero
+        }
+
+        private fun NestedSwipe.lean(delta: Float) {
+            travel += delta
+            if (!reduceMotion) follow.follow(rubberBand(travel, nestedLimit(travel)))
+        }
+    }
     // The detector sits outside the lean's layer, so the finger's positions are not moved by the lean itself.
     pointerInput(enabled, reduceMotion) {
         if (!enabled) return@pointerInput
@@ -190,6 +294,10 @@ fun Modifier.horizontalSwipe(
             var travel = 0f
             val width = size.width.toFloat()
             fun limit(x: Float) = swipeFollowLimit(x, width, currentHasPrevious, currentHasNext)
+            fun commit(velocityX: Float) {
+                released = true
+                if (!reduceMotion) follow.commit(currentCommit, velocityX * rubberBandSlope(travel, limit(travel)))
+            }
             fun release(velocityX: Float) {
                 released = true
                 if (!reduceMotion) follow.release(
@@ -216,11 +324,9 @@ fun Modifier.horizontalSwipe(
                     val drag = change.position - down.position
                     if (!change.pressed) {
                         val velocityX = tracker.calculateVelocity().x
-                        if (claimed) release(velocityX)
                         // Only a drag that is clearly horizontal can swipe; a quick flick may lift on the same
                         // event that crosses the claim, so the up's own travel counts too.
-                        if (!claimed && !isClaim(drag.x, drag.y, viewConfiguration.touchSlop)) return@awaitEachGesture
-                        when (
+                        val decision = if (claimed || isClaim(drag.x, drag.y, viewConfiguration.touchSlop)) {
                             swipeDecision(
                                 dx = drag.x,
                                 dy = drag.y,
@@ -229,7 +335,19 @@ fun Modifier.horizontalSwipe(
                                 minFlingVelocity = minFling,
                                 minFlingDistance = minFlingDistance,
                             )
-                        ) {
+                        } else {
+                            null
+                        }
+                        // A swipe toward an end with nothing there does not switch: the lean just goes home.
+                        val switches = when (decision) {
+                            SwipeDirection.NEXT -> currentHasNext
+                            SwipeDirection.PREVIOUS -> currentHasPrevious
+                            null -> false
+                        }
+                        if (claimed) {
+                            if (switches) commit(velocityX) else release(velocityX)
+                        }
+                        when (decision.takeIf { switches }) {
                             SwipeDirection.NEXT -> currentOnNext()
                             SwipeDirection.PREVIOUS -> currentOnPrevious()
                             null -> Unit
@@ -257,5 +375,21 @@ fun Modifier.horizontalSwipe(
                 if (claimed && !released) release(0f)
             }
         }
-    }.then(if (reduceMotion) Modifier else Modifier.graphicsLayer { translationX = follow.offsetX })
+    }
+        .onSizeChanged { widthPx[0] = it.width.toFloat() }
+        .nestedScroll(connection)
+        .then(if (reduceMotion) Modifier else Modifier.graphicsLayer { translationX = follow.offsetX })
+}
+
+/** One drag that a scroller below left over to [horizontalSwipe]: whether it is ours, and how far it went. */
+private class NestedSwipe {
+    var started = false
+    var owned = false
+    var travel = 0f
+
+    fun reset() {
+        started = false
+        owned = false
+        travel = 0f
+    }
 }

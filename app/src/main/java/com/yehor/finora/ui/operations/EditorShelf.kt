@@ -42,6 +42,7 @@ import com.yehor.finora.designsystem.component.sheet.DetailsSheet
 import com.yehor.finora.designsystem.component.sheet.SheetDragState
 import com.yehor.finora.designsystem.component.sheet.SheetScrim
 import com.yehor.finora.designsystem.component.sheet.rememberSheetDragState
+import com.yehor.finora.designsystem.gesture.SwipeCommit
 import com.yehor.finora.designsystem.gesture.SwipeDirection
 import com.yehor.finora.designsystem.gesture.horizontalSwipe
 import com.yehor.finora.designsystem.motion.FinoraMotion
@@ -143,6 +144,8 @@ internal fun EditorScaffold(
                     hasPrevious = kindSwipe?.hasPrevious ?: false,
                     hasNext = kindSwipe?.hasNext ?: false,
                     state = kindSwipe?.state,
+                    // The kind changes in place: the lean flips so the new kind arrives from the side the finger pulled.
+                    commit = SwipeCommit.MIRROR,
                 ),
                 // Dragging the shelf down grows the amount back in step with the finger (read in the layer: no recomposition).
                 amountProgress = { progress * (1f - sheetDrag.dismissFraction) },

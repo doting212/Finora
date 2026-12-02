@@ -52,7 +52,7 @@ fun AmountText(
                     (slideOutVertically(FinoraMotion.fade()) { -it / 2 * dir } + fadeOut(
                         FinoraMotion.reducedFade()
                     )) using
-                SizeTransform(clip = false)
+                SizeTransform(clip = false) { _, _ -> FinoraMotion.settle() }
         },
         label = "amount",
     ) { value ->

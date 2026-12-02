@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -72,12 +73,15 @@ import kotlin.math.roundToInt
  * Pan/zoom callbacks for the wave chart. [onPan] gets the horizontal finger movement as a fraction of the
  * chart width, positive = towards later dates (finger moving left). [onZoom] gets the pinch factor of one
  * step (> 1 spreads the fingers) and the pinch centre as a fraction of the width. [onGestureEnd] follows
- * the release of a pan or pinch.
+ * the release of a pan or pinch, with the pan's release velocity in widths per second (positive = towards later
+ * dates; 0 after a pinch), so the caller can carry the pan on. [canPan] says whether the chart can move towards
+ * later dates (`forward`) or earlier ones: a one-finger drag it cannot follow is left to the parent (the tab swipe).
  */
 data class WaveGestures(
     val onPan: (deltaFraction: Float) -> Unit,
     val onZoom: (scale: Float, focusFraction: Float) -> Unit,
-    val onGestureEnd: () -> Unit,
+    val onGestureEnd: (velocityFraction: Float) -> Unit,
+    val canPan: (forward: Boolean) -> Boolean = { true },
 )
 
 /** Draw-in progress to start from: 1f (fully drawn) when it is skipped or these values were already drawn. */
@@ -392,8 +396,11 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
         val slop = viewConfiguration.touchSlop
         val longPress = viewConfiguration.longPressTimeoutMillis
         var claimed = false
+        var pinched = false
         var dx = 0f
         var dy = 0f
+        val tracker = VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, down.position)
         // finally: a claimed gesture that is cancelled (the chart leaves composition) still ends.
         try {
             while (true) {
@@ -404,6 +411,7 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
                 if (pressed.size >= 2) {
                     if (!claimed && event.changes.any { it.isConsumed }) break
                     claimed = true
+                    pinched = true
                     val zoom = event.calculateZoom()
                     val pan = event.calculatePan()
                     val centroid = event.calculateCentroid(useCurrent = true)
@@ -425,6 +433,8 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
                     dx += delta.x
                     dy += delta.y
                     if (abs(dx) > slop && abs(dx) > abs(dy)) {
+                        // Nothing to show that way (today's edge): leave the drag to the parent, which can swipe tabs.
+                        if (gestures()?.canPan(dx < 0f) == false) break
                         claimed = true
                     } else if (abs(dy) > slop) {
                         break
@@ -432,6 +442,7 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
                         continue
                     }
                 }
+                tracker.addPosition(change.uptimeMillis, change.position)
                 val delta = change.positionChange()
                 if (delta.x != 0f) {
                     gestures()?.onPan(-delta.x / width)
@@ -442,7 +453,10 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
         } finally {
             if (claimed) {
                 onStep()
-                gestures()?.onGestureEnd()
+                val width = size.width.toFloat().coerceAtLeast(1f)
+                // A pinch ends where the fingers left it; a one-finger pan hands its velocity on.
+                val velocity = if (pinched) 0f else -tracker.calculateVelocity().x / width
+                gestures()?.onGestureEnd(velocity)
             }
         }
     }
