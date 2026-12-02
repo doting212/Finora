@@ -120,6 +120,8 @@ fun WaveChart(
     color: Color? = null,
     slide: (() -> Float)? = null,
     live: Boolean = true,
+    /** Uptime of the caller's last move of the window without the fingers (a pan's glide): counts as a gesture step. */
+    movedAt: () -> Long = { Long.MIN_VALUE / 2 },
 ) {
     val finance = MaterialTheme.finance
     val scheme = MaterialTheme.colorScheme
@@ -135,7 +137,8 @@ fun WaveChart(
     // Uptime of the last pan/pinch step: data arriving for a moving window must not replay the draw-in.
     val lastGestureAt = remember { longArrayOf(Long.MIN_VALUE / 2) }
     LaunchedEffect(values) {
-        val following = SystemClock.uptimeMillis() - lastGestureAt[0] < GESTURE_SETTLE_MS
+        // Fingers or the caller's glide moved the window lately: new values follow it, they do not draw in again.
+        val following = SystemClock.uptimeMillis() - maxOf(lastGestureAt[0], movedAt()) < GESTURE_SETTLE_MS
         val start = drawInStart(instant, following, lastDrawn.value, valuesKey)
         progress.snapTo(start)
         if (start == 0f) progress.animateTo(1f, FinoraMotion.chartDraw())

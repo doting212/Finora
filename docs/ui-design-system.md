@@ -235,7 +235,7 @@ an unnamed spring).
   leaves a drag it cannot follow (toward the future at today's edge) to the tab swipe
   (`WaveGestures.canPan`), gives with a rubber band (0.1 width) when a pan pushes on past today and
   springs back on release, and a flicked pan glides on with exponential decay (friction 1.5, from
-  0.3 widths/s; none under reduce motion) before it commits; the live point
+  0.3 widths/s; none under reduce motion) before it commits; while a pan or glide outruns the data loads, the card keeps drawing the newest data of the same length, offset by the slide, and data that catches up with a move made in the last second (finger or glide, `WaveChart(movedAt)`) never replays the draw-in; the live point
   pulses while its screen is on top and settled (`rememberScreenLive()`, Home and Statistics alike).
 - **Numbers**: hero `AmountText` rolls on value change.
 - **Lists**: Statistics drill-down shifts horizontally by `DrillShift` while it fades (an opened

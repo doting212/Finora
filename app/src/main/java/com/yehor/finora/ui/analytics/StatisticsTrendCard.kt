@@ -1,5 +1,6 @@
 package com.yehor.finora.ui.analytics
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.FloatExponentialDecaySpec
@@ -74,6 +75,14 @@ import java.util.Locale
 /** After the last pan/pinch ends, the visible window becomes the selected period this much later. */
 private const val COMMIT_DELAY_MS = 300L
 
+/**
+ * Whether the card shows [incoming] data (for that window) instead of what it shows ([shown], null: nothing yet) while
+ * its window is [window]: its own window's data always, and during a pan any data of the same length, which the
+ * slide offsets to where the window is, so a fast pan that outruns the loads keeps drawing the nearest data.
+ */
+internal fun keepsTrend(shown: ChartWindow?, incoming: ChartWindow, window: ChartWindow): Boolean =
+    shown == null || incoming == window || incoming.days == window.days
+
 /** A pan released slower than this (chart widths per second) just stops; faster carries on gliding. */
 private const val MIN_MOMENTUM_WIDTHS_PER_S = 0.3f
 
@@ -131,10 +140,11 @@ internal fun StatsTrendCard(
         delay(COMMIT_DELAY_MS)
         if (!active) onCommit(window)
     }
-    // The last data that matches the card's window; while a preview is loading the old data stays.
+    // The newest data that fits the card's window: its own, or one of the same length that the slide offsets while a
+    // fast pan outruns the loads. A different length (a pinch) waits for its own data.
     var shown by remember { mutableStateOf(trend) }
     LaunchedEffect(trend, window) {
-        if (trend != null && (trend.window == window || shown == null)) shown = trend
+        if (trend != null && keepsTrend(shown?.window, trend.window, window)) shown = trend
     }
 
     fun moveTo(next: ChartWindow) {
@@ -150,9 +160,12 @@ internal fun StatsTrendCard(
     fun canPan(forward: Boolean) = !forward || window.end.isBefore(currentToday)
     // A pan pushed on past today: the finger's extra travel (chart widths) and the wave's rubber-banded give.
     var edgeTravel by remember { mutableFloatStateOf(0f) }
+    // When the window last moved (finger or glide), so data catching up with a pan never replays the draw-in.
+    val movedAt = remember { longArrayOf(Long.MIN_VALUE / 2) }
     val edgeGive = remember { Animatable(0f) }
     fun panBy(fraction: Float) {
         active = true
+        movedAt[0] = SystemClock.uptimeMillis()
         var rest = fraction
         if (edgeTravel > 0f && rest < 0f) {
             // Pulling back undoes the give before the window moves again.
@@ -278,6 +291,7 @@ internal fun StatsTrendCard(
                         gestures = gestures,
                         slide = { -slideDays() / (window.days - 1).coerceAtLeast(1) - edgeGive.value },
                         live = live,
+                        movedAt = { movedAt[0] },
                     )
                 }
             }
