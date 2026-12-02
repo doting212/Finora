@@ -67,6 +67,7 @@ import com.yehor.finora.ui.common.IconBadge
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import java.time.LocalDate
 import com.yehor.finora.ui.navigation.shellBottomPadding
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun RecurringScreen(
@@ -234,6 +235,7 @@ internal fun RecurringListRow(
         icon = { RecurringScheduleBadge(schedule, 40) },
         title = schedule.name,
         subtitle = subtitle,
+        titleWeight = FontWeight.SemiBold,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(horizontalAlignment = Alignment.End) {
