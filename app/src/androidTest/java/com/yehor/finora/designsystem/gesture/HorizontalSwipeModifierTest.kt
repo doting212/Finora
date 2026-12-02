@@ -1,4 +1,4 @@
-package com.yehor.finora.ui.navigation
+package com.yehor.finora.designsystem.gesture
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -38,11 +38,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * [tabSwipe] on a host holding a scrolling [LazyRow], a child that consumes horizontal drags, a
+ * [horizontalSwipe] on a host holding a scrolling [LazyRow], a child that consumes horizontal drags, a
  * clickable row, a vertical list, and an empty area. Swipes the children don't consume reach the callbacks.
  */
 @RunWith(AndroidJUnit4::class)
-class TabSwipeModifierTest {
+class HorizontalSwipeModifierTest {
 
     @get:Rule
     val rule = createComposeRule()
@@ -59,7 +59,7 @@ class TabSwipeModifierTest {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .tabSwipe(onPrevious = { previous++ }, onNext = { next++ }, enabled = enabledState),
+                    .horizontalSwipe(onPrevious = { previous++ }, onNext = { next++ }, enabled = enabledState),
             ) {
                 Column(Modifier.fillMaxSize()) {
                     LazyRow(Modifier.fillMaxWidth().testTag("row")) {

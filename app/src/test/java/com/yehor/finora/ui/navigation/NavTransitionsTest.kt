@@ -1,5 +1,6 @@
 package com.yehor.finora.ui.navigation
 
+import com.yehor.finora.designsystem.gesture.SwipeDirection
 import org.junit.Test
 import org.junit.Assert.assertEquals
 

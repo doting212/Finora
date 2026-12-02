@@ -2,6 +2,7 @@ package com.yehor.finora.ui.navigation
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import com.yehor.finora.designsystem.gesture.SwipeDirection
 import com.yehor.finora.ui.operations.EditorMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

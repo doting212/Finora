@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.navigation3.scene.Scene
+import com.yehor.finora.designsystem.gesture.SwipeDirection
 
 /**
  * Screen changes cross-fade: forward, back and the predictive back gesture. 700 ms is the `NavHost`
