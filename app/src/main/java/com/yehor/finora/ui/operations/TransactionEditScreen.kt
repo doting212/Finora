@@ -6,11 +6,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.dialog.FinoraAlert
 import com.yehor.finora.designsystem.component.display.FinoraSnackbarHost
+import com.yehor.finora.designsystem.gesture.SwipeDirection
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
@@ -62,7 +65,8 @@ fun TransactionEditScreen(
 /**
  * The keypad screen + details shelf ([EditorScaffold]) for the controller's current mode, with its dialogs.
  * Used by [TransactionCreateScreen]. It owns the keypad calculator ([calculatorKey]) so an open calculator
- * survives a kind switch.
+ * survives a kind switch. On a new operation a left/right swipe on the keypad screen moves to the neighbouring kind,
+ * like a tap on the pill, with the tab-swipe haptic.
  */
 @Composable
 internal fun ScaffoldedEditor(
@@ -90,6 +94,17 @@ internal fun ScaffoldedEditor(
     }
     val overlay: @Composable () -> Unit = { FinoraSnackbarHost(controller.snackbarHostState) }
     val calculator = rememberAmountCalculator(calculatorKey(controller.isTransfer, controller.transferTarget))
+    val haptics = LocalHapticFeedback.current
+    val onSwipe: ((SwipeDirection) -> Unit)? = if (isEdit) {
+        null
+    } else {
+        { direction ->
+            controller.mode.neighbour(direction)?.let {
+                controller.changeMode(it)
+                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            }
+        }
+    }
 
     if (controller.isTransfer) {
         val transferState = controller.transferState
@@ -106,6 +121,7 @@ internal fun ScaffoldedEditor(
             shelfScroll = controller.shelfScroll,
             onNavigateCreateCategory = onNavigateCreateCategory,
             overlay = overlay,
+            onSwipe = onSwipe,
         )
         TransferDialogs(transferState, transferViewModel)
     } else {
@@ -124,6 +140,7 @@ internal fun ScaffoldedEditor(
             onNavigateCreateCategory = onNavigateCreateCategory,
             onOpenSchedule = onOpenSchedule,
             overlay = overlay,
+            onSwipe = onSwipe,
         )
         ExpenseIncomeDialogs(state, viewModel)
     }
@@ -173,6 +190,7 @@ internal fun ExpenseIncomeEditor(
     onNavigateCreateCategory: ((String) -> Unit)? = null,
     onOpenSchedule: ((Long) -> Unit)? = null,
     overlay: @Composable () -> Unit = {},
+    onSwipe: ((SwipeDirection) -> Unit)? = null,
 ) {
     val pickers = rememberExpenseIncomePickerState()
     val caret = rememberAmountCaret(state.amountText)
@@ -194,6 +212,7 @@ internal fun ExpenseIncomeEditor(
             ExpenseIncomeDetailsFooter(state, ctaLabel, onSave, addAnother, onAddAnotherChange)
         },
         overlay = overlay,
+        onSwipe = onSwipe,
     )
 
     ExpenseIncomePickers(state, actions, pickers, onNavigateCreateCategory)

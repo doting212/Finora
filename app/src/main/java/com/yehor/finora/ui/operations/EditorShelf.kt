@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.sheet.DetailsSheet
 import com.yehor.finora.designsystem.component.sheet.SheetScrim
+import com.yehor.finora.designsystem.gesture.SwipeDirection
+import com.yehor.finora.designsystem.gesture.horizontalSwipe
 import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 
@@ -74,6 +76,7 @@ private val TopBarClearance = 56.dp
  * Stage [EditorStage.DETAILS]: the shelf slides up over the keypad behind a scrim while the amount block shrinks
  * to 85% and lifts by 24dp so it stays visible. Scrim tap, handle tap/drag-down and Back return to the keypad;
  * nothing typed is lost because every value lives in the view models.
+ * A left/right swipe on the keypad screen calls [onSwipe] (stage AMOUNT only; null turns it off).
  */
 @Composable
 internal fun EditorScaffold(
@@ -91,6 +94,7 @@ internal fun EditorScaffold(
     ctaEnabled: Boolean = true,
     /** Runs when Next is pressed, before the shelf opens (e.g. to close the calculator). */
     onBeforeNext: () -> Unit = {},
+    onSwipe: ((SwipeDirection) -> Unit)? = null,
 ) {
     val open = stage == EditorStage.DETAILS
     val reduceMotion = rememberReduceMotion()
@@ -121,6 +125,11 @@ internal fun EditorScaffold(
                     onBeforeNext()
                     onStageChange(EditorStage.DETAILS)
                 },
+                modifier = Modifier.horizontalSwipe(
+                    onPrevious = { onSwipe?.invoke(SwipeDirection.PREVIOUS) },
+                    onNext = { onSwipe?.invoke(SwipeDirection.NEXT) },
+                    enabled = onSwipe != null && stage == EditorStage.AMOUNT,
+                ),
                 amountProgress = { progress },
                 // The same scrim dims the status bar and top bar band behind ✕, the kind pill and the ⋯ menu,
                 // so the screen is one even tone while those controls stay bright and usable.
