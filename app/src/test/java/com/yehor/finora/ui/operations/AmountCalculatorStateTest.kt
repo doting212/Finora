@@ -74,4 +74,16 @@ class AmountCalculatorStateTest {
     @Test fun `clear empties expression and amount`() {
         val s = opened("12"); assertEquals("", s.clear()); assertEquals("", s.expression); assertTrue(s.active)
     }
+
+    @Test fun `expense and income share the sent calculator`() {
+        assertEquals(TransferTarget.SENT, calculatorKey(isTransfer = false, target = TransferTarget.SENT))
+        // A received side left from an earlier transfer visit must not split it.
+        assertEquals(TransferTarget.SENT, calculatorKey(isTransfer = false, target = TransferTarget.RECEIVED))
+    }
+
+    @Test fun `transfer sent shares with expense and income`() =
+        assertEquals(TransferTarget.SENT, calculatorKey(isTransfer = true, target = TransferTarget.SENT))
+
+    @Test fun `transfer received gets its own`() =
+        assertEquals(TransferTarget.RECEIVED, calculatorKey(isTransfer = true, target = TransferTarget.RECEIVED))
 }

@@ -61,7 +61,8 @@ fun TransactionEditScreen(
 
 /**
  * The keypad screen + details shelf ([EditorScaffold]) for the controller's current mode, with its dialogs.
- * Used by [TransactionCreateScreen].
+ * Used by [TransactionCreateScreen]. It owns the keypad calculator ([calculatorKey]) so an open calculator
+ * survives a kind switch.
  */
 @Composable
 internal fun ScaffoldedEditor(
@@ -88,6 +89,7 @@ internal fun ScaffoldedEditor(
         )
     }
     val overlay: @Composable () -> Unit = { FinoraSnackbarHost(controller.snackbarHostState) }
+    val calculator = rememberAmountCalculator(calculatorKey(controller.isTransfer, controller.transferTarget))
 
     if (controller.isTransfer) {
         val transferState = controller.transferState
@@ -96,6 +98,7 @@ internal fun ScaffoldedEditor(
             target = controller.transferTarget,
             onTargetChange = { controller.transferTarget = it },
             actions = transferViewModel.formActions(),
+            calculator = calculator,
             stage = controller.stage,
             onStageChange = { controller.stage = it },
             topBar = topBar,
@@ -110,6 +113,7 @@ internal fun ScaffoldedEditor(
         ExpenseIncomeEditor(
             state = state,
             actions = viewModel.formActions(),
+            calculator = calculator,
             stage = controller.stage,
             onStageChange = { controller.stage = it },
             topBar = topBar,
@@ -158,6 +162,7 @@ internal fun TransactionEditViewModel.formActions() = ExpenseIncomeActions(
 internal fun ExpenseIncomeEditor(
     state: TransactionEditUiState,
     actions: ExpenseIncomeActions,
+    calculator: AmountCalculatorState,
     stage: EditorStage,
     onStageChange: (EditorStage) -> Unit,
     topBar: @Composable () -> Unit,
@@ -171,7 +176,6 @@ internal fun ExpenseIncomeEditor(
 ) {
     val pickers = rememberExpenseIncomePickerState()
     val caret = rememberAmountCaret(state.amountText)
-    val calculator = rememberAmountCalculator()
     val ctaLabel = expenseIncomeCtaLabel(state)
 
     EditorScaffold(
@@ -350,6 +354,7 @@ private fun ExpenseIncomePreviewContent(dark: Boolean, stage: EditorStage) {
         ExpenseIncomeEditor(
             state = state,
             actions = ExpenseIncomeActions(),
+            calculator = AmountCalculatorState.initial(),
             stage = stage,
             onStageChange = {},
             topBar = { EditorTopBar(EditorMode.EXPENSE, isEdit = false, onClose = {}, onModeChange = {}, onDuplicate = null, onDelete = {}) },
