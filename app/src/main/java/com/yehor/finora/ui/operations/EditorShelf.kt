@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.sheet.DetailsSheet
+import com.yehor.finora.designsystem.component.sheet.SheetDragState
 import com.yehor.finora.designsystem.component.sheet.SheetScrim
+import com.yehor.finora.designsystem.component.sheet.rememberSheetDragState
 import com.yehor.finora.designsystem.gesture.SwipeDirection
 import com.yehor.finora.designsystem.gesture.horizontalSwipe
 import com.yehor.finora.designsystem.motion.FinoraMotion
@@ -76,7 +78,8 @@ private val TopBarClearance = 56.dp
  * Stage [EditorStage.DETAILS]: the shelf slides up over the keypad behind a scrim while the amount block shrinks
  * to 85% and lifts by 24dp so it stays visible. Scrim tap, handle tap/drag-down and Back return to the keypad;
  * nothing typed is lost because every value lives in the view models.
- * A left/right swipe on the keypad screen calls [onSwipe] (stage AMOUNT only; null turns it off).
+ * A left/right swipe on the keypad screen runs [kindSwipe] (stage AMOUNT only; null turns it off): the screen leans
+ * with the finger and springs back, carrying the release velocity into the kind change.
  */
 @Composable
 internal fun EditorScaffold(
@@ -94,13 +97,16 @@ internal fun EditorScaffold(
     ctaEnabled: Boolean = true,
     /** Runs when Next is pressed, before the shelf opens (e.g. to close the calculator). */
     onBeforeNext: () -> Unit = {},
-    onSwipe: ((SwipeDirection) -> Unit)? = null,
+    kindSwipe: KindSwipe? = null,
 ) {
     val open = stage == EditorStage.DETAILS
     val reduceMotion = rememberReduceMotion()
     val focusManager = LocalFocusManager.current
     // Leaving the shelf hides the keyboard of the note field.
     LaunchedEffect(open) { if (!open) focusManager.clearFocus() }
+    // Shared by the shelf and its scrims, so the scrims lighten as the shelf is dragged down.
+    val sheetDrag = rememberSheetDragState()
+    LaunchedEffect(open) { if (open) sheetDrag.reset() }
     val backTarget = stageOnBack(stage, false)
     BackHandler(enabled = backTarget != null) { backTarget?.let(onStageChange) }
 
@@ -126,22 +132,35 @@ internal fun EditorScaffold(
                     onStageChange(EditorStage.DETAILS)
                 },
                 modifier = Modifier.horizontalSwipe(
-                    onPrevious = { onSwipe?.invoke(SwipeDirection.PREVIOUS) },
-                    onNext = { onSwipe?.invoke(SwipeDirection.NEXT) },
-                    enabled = onSwipe != null && stage == EditorStage.AMOUNT,
+                    onPrevious = { kindSwipe?.onSwipe?.invoke(SwipeDirection.PREVIOUS) },
+                    onNext = { kindSwipe?.onSwipe?.invoke(SwipeDirection.NEXT) },
+                    enabled = kindSwipe != null && stage == EditorStage.AMOUNT,
+                    hasPrevious = kindSwipe?.hasPrevious ?: false,
+                    hasNext = kindSwipe?.hasNext ?: false,
+                    state = kindSwipe?.state,
                 ),
                 amountProgress = { progress },
                 // The same scrim dims the status bar and top bar band behind ✕, the kind pill and the ⋯ menu,
                 // so the screen is one even tone while those controls stay bright and usable.
                 topBackdrop = {
-                    ShelfScrim(open, reduceMotion, Modifier.height(statusTop + TopBarClearance)) {
+                    ShelfScrim(
+                        open,
+                        reduceMotion,
+                        sheetDrag,
+                        Modifier.height(statusTop + TopBarClearance)
+                    ) {
                         onStageChange(EditorStage.AMOUNT)
                     }
                 },
             )
 
             // The scrim starts under the top bar so ✕, the kind pill and the ⋯ menu stay usable with the shelf up.
-            ShelfScrim(open, reduceMotion, Modifier.padding(top = statusTop + TopBarClearance)) {
+            ShelfScrim(
+                open,
+                reduceMotion,
+                sheetDrag,
+                Modifier.padding(top = statusTop + TopBarClearance)
+            ) {
                 onStageChange(EditorStage.AMOUNT)
             }
 
@@ -153,6 +172,7 @@ internal fun EditorScaffold(
             ) {
                 DetailsSheet(
                     onDismiss = { onStageChange(EditorStage.AMOUNT) },
+                    drag = sheetDrag,
                     handleLabel = stringResource(R.string.editor_details),
                     maxHeight = shelfMaxHeight,
                     scroll = shelfScroll,
@@ -187,6 +207,7 @@ internal fun EditorScaffold(
 private fun ShelfScrim(
     open: Boolean,
     reduceMotion: Boolean,
+    drag: SheetDragState,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
@@ -195,6 +216,6 @@ private fun ShelfScrim(
         enter = if (reduceMotion) EnterTransition.None else fadeIn(FinoraMotion.scrimIn()),
         exit = if (reduceMotion) ExitTransition.None else fadeOut(FinoraMotion.fade()),
     ) {
-        SheetScrim(onClick = onClick, modifier = modifier)
+        SheetScrim(onClick = onClick, modifier = modifier, drag = drag)
     }
 }

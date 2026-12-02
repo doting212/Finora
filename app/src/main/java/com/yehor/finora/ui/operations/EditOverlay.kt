@@ -42,6 +42,7 @@ import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.display.FinoraSnackbarHost
 import com.yehor.finora.designsystem.component.sheet.DetailsSheet
 import com.yehor.finora.designsystem.component.sheet.SheetScrim
+import com.yehor.finora.designsystem.component.sheet.rememberSheetDragState
 import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.domain.operation.TransactionKind
@@ -364,8 +365,10 @@ private fun AnimatedVisibilityScope.OverlayStages(
         val reduceMotion = rememberReduceMotion()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val drag = rememberSheetDragState()
             SheetScrim(
                 onClick = { if (confirmDismiss()) onDismiss() },
+                drag = drag,
                 modifier = Modifier.animateEnterExit(
                     enter = fadeIn(if (reduceMotion) FinoraMotion.reducedFade() else FinoraMotion.scrimIn()),
                     exit = if (reduceMotion) ExitTransition.None else fadeOut(FinoraMotion.fade()),
@@ -374,6 +377,7 @@ private fun AnimatedVisibilityScope.OverlayStages(
             DetailsSheet(
                 onDismiss = onDismiss,
                 confirmDismiss = confirmDismiss,
+                drag = drag,
                 handleLabel = stringResource(R.string.editor_details),
                 maxHeight = maxHeight - statusTop - 56.dp,
                 scroll = scroll,

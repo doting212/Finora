@@ -1,19 +1,28 @@
 package com.yehor.finora.designsystem.gesture
 
 import android.view.ViewConfiguration
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** Direction of a horizontal swipe: [PREVIOUS] steps back (finger moved right), [NEXT] steps forward (finger moved left). */
@@ -24,6 +33,16 @@ internal const val SWIPE_DISTANCE_FRACTION = 0.25f
 
 /** A fling must also cover at least this horizontal distance, so a quick twitch is not a swipe. */
 internal val SWIPE_MIN_FLING_DISTANCE = 24.dp
+
+/**
+ * How far the content can follow the finger, as a fraction of the width: a rubber-band limit. The
+ * neighbour is not composed during the drag, so the content only leans toward it; the switch itself
+ * is the caller's transition.
+ */
+internal const val SWIPE_FOLLOW_FRACTION = 0.12f
+
+/** At an end (no neighbour that way) the content leans half as far: there is nothing more there. */
+internal const val SWIPE_EDGE_FOLLOW_FRACTION = 0.06f
 
 /**
  * Decides whether a finished drag is a swipe.
@@ -61,6 +80,48 @@ internal fun swipeDecision(
 }
 
 /**
+ * The rubber-band limit in px for following a finger travel of [x] px across [width]: finger right
+ * (`x > 0`) leans toward the previous neighbour, left toward the next; an end without one leans half as far.
+ */
+internal fun swipeFollowLimit(
+    x: Float,
+    width: Float,
+    hasPrevious: Boolean,
+    hasNext: Boolean
+): Float {
+    val hasNeighbour = if (x >= 0f) hasPrevious else hasNext
+    return width * if (hasNeighbour) SWIPE_FOLLOW_FRACTION else SWIPE_EDGE_FOLLOW_FRACTION
+}
+
+/**
+ * Where a [horizontalSwipe]'s content is while the finger leans it sideways, and its spring back.
+ * Remember it above content that is replaced by the swipe itself (the editor swaps forms between
+ * kinds), so the new content picks up the lean and settles instead of jumping.
+ */
+@Stable
+class HorizontalSwipeState internal constructor(private val scope: CoroutineScope) {
+    private val offset = Animatable(0f, visibilityThreshold = 0.5f)
+
+    /** The content's horizontal offset in px. */
+    val offsetX: Float get() = offset.value
+
+    internal fun follow(px: Float) {
+        scope.launch { offset.snapTo(px) }
+    }
+
+    /** Springs back to rest, starting at [velocity] px/s (the finger's velocity through the resistance). */
+    internal fun release(velocity: Float) {
+        scope.launch { offset.animateTo(0f, FinoraMotion.settle(), initialVelocity = velocity) }
+    }
+}
+
+@Composable
+fun rememberHorizontalSwipeState(): HorizontalSwipeState {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { HorizontalSwipeState(scope) }
+}
+
+/**
  * Calls [onNext] or [onPrevious] when a one-finger drag over this element ends as a swipe
  * ([swipeDecision] against this element's width). Does nothing while [enabled] is false.
  *
@@ -78,58 +139,115 @@ internal fun swipeDecision(
  * drag (and consumes from its first move past touch slop) keeps it. Before the claim nothing is
  * consumed.
  *
- * Acts on release only; a second finger or a cancelled gesture does nothing.
+ * Follow: from the claim, the element leans with the finger under rubber-band resistance (up to
+ * [SWIPE_FOLLOW_FRACTION] of its width, [SWIPE_EDGE_FOLLOW_FRACTION] toward a side where [hasPrevious]
+ * or [hasNext] is false), so the drag is felt before the release. On release, a cancel or a second
+ * finger it springs back to rest ([FinoraMotion.settle]) carrying the finger's velocity, so a committed
+ * swipe flows into the caller's transition. A drag that grabs it mid-spring carries on from where it
+ * is. [state] holds the lean; hoist it when the swipe replaces the element. No lean under reduce motion.
+ *
+ * Decides on release only; a second finger or a cancelled gesture does nothing.
  */
-fun Modifier.horizontalSwipe(onPrevious: () -> Unit, onNext: () -> Unit, enabled: Boolean): Modifier = composed {
+fun Modifier.horizontalSwipe(
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    enabled: Boolean,
+    hasPrevious: Boolean = true,
+    hasNext: Boolean = true,
+    state: HorizontalSwipeState? = null,
+): Modifier = composed {
     val context = LocalContext.current
     val minFling = remember(context) {
         ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
     }
     val minFlingDistance = with(LocalDensity.current) { SWIPE_MIN_FLING_DISTANCE.toPx() }
+    val reduceMotion = rememberReduceMotion()
+    val follow = state ?: rememberHorizontalSwipeState()
     val currentOnPrevious by rememberUpdatedState(onPrevious)
     val currentOnNext by rememberUpdatedState(onNext)
-    pointerInput(enabled) {
+    val currentHasPrevious by rememberUpdatedState(hasPrevious)
+    val currentHasNext by rememberUpdatedState(hasNext)
+    // The detector sits outside the lean's layer, so the finger's positions are not moved by the lean itself.
+    pointerInput(enabled, reduceMotion) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val tracker = VelocityTracker()
             tracker.addPosition(down.uptimeMillis, down.position)
             var claimed = false
-            while (true) {
-                // A cancelled gesture arrives as an up that is already consumed before any child
-                // sees it; a child's own up.consume() only happens later, in the Main pass.
-                val initial = awaitPointerEvent(PointerEventPass.Initial)
-                if (initial.changes.any { it.id == down.id && !it.pressed && it.isConsumed }) {
-                    return@awaitEachGesture
-                }
-                val event = awaitPointerEvent()
-                if (event.changes.count { it.pressed } > 1) return@awaitEachGesture
-                val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                if (!claimed && event.changes.any { it.isConsumed }) return@awaitEachGesture
-                tracker.addPosition(change.uptimeMillis, change.position)
-                val drag = change.position - down.position
-                if (!change.pressed) {
-                    when (
-                        swipeDecision(
-                            dx = drag.x,
-                            dy = drag.y,
-                            velocityX = tracker.calculateVelocity().x,
-                            width = size.width.toFloat(),
-                            minFlingVelocity = minFling,
-                            minFlingDistance = minFlingDistance,
-                        )
-                    ) {
-                        SwipeDirection.NEXT -> currentOnNext()
-                        SwipeDirection.PREVIOUS -> currentOnPrevious()
-                        null -> Unit
+            var released = false
+            // Finger travel (past the claim) that the lean answers, starting from where the lean already is.
+            var claimX = 0f
+            var startTravel = 0f
+            var travel = 0f
+            val width = size.width.toFloat()
+            fun limit(x: Float) = swipeFollowLimit(x, width, currentHasPrevious, currentHasNext)
+            fun release(velocityX: Float) {
+                released = true
+                if (!reduceMotion) follow.release(
+                    velocityX * rubberBandSlope(
+                        travel,
+                        limit(travel)
+                    )
+                )
+            }
+            try {
+                while (true) {
+                    // A cancelled gesture arrives as an up that is already consumed before any child
+                    // sees it; a child's own up.consume() only happens later, in the Main pass.
+                    val initial = awaitPointerEvent(PointerEventPass.Initial)
+                    if (initial.changes.any { it.id == down.id && !it.pressed && it.isConsumed }) {
+                        return@awaitEachGesture
                     }
-                    return@awaitEachGesture
+                    val event = awaitPointerEvent()
+                    if (event.changes.count { it.pressed } > 1) return@awaitEachGesture
+                    val change =
+                        event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    if (!claimed && event.changes.any { it.isConsumed }) return@awaitEachGesture
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    val drag = change.position - down.position
+                    if (!change.pressed) {
+                        val velocityX = tracker.calculateVelocity().x
+                        if (claimed) release(velocityX)
+                        when (
+                            swipeDecision(
+                                dx = drag.x,
+                                dy = drag.y,
+                                velocityX = velocityX,
+                                width = width,
+                                minFlingVelocity = minFling,
+                                minFlingDistance = minFlingDistance,
+                            )
+                        ) {
+                            SwipeDirection.NEXT -> currentOnNext()
+                            SwipeDirection.PREVIOUS -> currentOnPrevious()
+                            null -> Unit
+                        }
+                        return@awaitEachGesture
+                    }
+                    if (!claimed) {
+                        claimed =
+                            abs(drag.x) > 2 * viewConfiguration.touchSlop && abs(drag.x) > 2 * abs(
+                                drag.y
+                            )
+                        if (claimed) {
+                            claimX = drag.x
+                            val at = follow.offsetX
+                            startTravel = rubberBandInverse(at, limit(at))
+                        }
+                    }
+                    if (claimed) {
+                        change.consume()
+                        if (!reduceMotion) {
+                            travel = startTravel + drag.x - claimX
+                            follow.follow(rubberBand(travel, limit(travel)))
+                        }
+                    }
                 }
-                if (!claimed) {
-                    claimed = abs(drag.x) > 2 * viewConfiguration.touchSlop && abs(drag.x) > 2 * abs(drag.y)
-                }
-                if (claimed) change.consume()
+            } finally {
+                // A second finger, a cancel or the detector going away: the lean still goes home.
+                if (claimed && !released) release(0f)
             }
         }
-    }
+    }.then(if (reduceMotion) Modifier else Modifier.graphicsLayer { translationX = follow.offsetX })
 }

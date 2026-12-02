@@ -14,6 +14,7 @@ import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.dialog.FinoraAlert
 import com.yehor.finora.designsystem.component.display.FinoraSnackbarHost
 import com.yehor.finora.designsystem.gesture.SwipeDirection
+import com.yehor.finora.designsystem.gesture.rememberHorizontalSwipeState
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
@@ -102,15 +103,22 @@ internal fun ScaffoldedEditor(
     }
     val overlay: @Composable () -> Unit = { FinoraSnackbarHost(controller.snackbarHostState) }
     val haptics = LocalHapticFeedback.current
-    val onSwipe: ((SwipeDirection) -> Unit)? = if (isEdit) {
+    // Remembered here, above the forms: a swipe to or from Transfer swaps the form, and the new one takes over the lean.
+    val swipeState = rememberHorizontalSwipeState()
+    val kindSwipe: KindSwipe? = if (isEdit) {
         null
     } else {
-        { direction ->
-            controller.mode.neighbour(direction)?.let {
-                changeMode(it)
-                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-            }
-        }
+        KindSwipe(
+            onSwipe = { direction ->
+                controller.mode.neighbour(direction)?.let {
+                    changeMode(it)
+                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                }
+            },
+            hasPrevious = controller.mode.neighbour(SwipeDirection.PREVIOUS) != null,
+            hasNext = controller.mode.neighbour(SwipeDirection.NEXT) != null,
+            state = swipeState,
+        )
     }
 
     if (controller.isTransfer) {
@@ -128,7 +136,7 @@ internal fun ScaffoldedEditor(
             shelfScroll = controller.shelfScroll,
             onNavigateCreateCategory = onNavigateCreateCategory,
             overlay = overlay,
-            onSwipe = onSwipe,
+            kindSwipe = kindSwipe,
         )
         TransferDialogs(transferState, transferViewModel)
     } else {
@@ -147,7 +155,7 @@ internal fun ScaffoldedEditor(
             onNavigateCreateCategory = onNavigateCreateCategory,
             onOpenSchedule = onOpenSchedule,
             overlay = overlay,
-            onSwipe = onSwipe,
+            kindSwipe = kindSwipe,
         )
         ExpenseIncomeDialogs(state, viewModel)
     }
@@ -197,7 +205,7 @@ internal fun ExpenseIncomeEditor(
     onNavigateCreateCategory: ((String) -> Unit)? = null,
     onOpenSchedule: ((Long) -> Unit)? = null,
     overlay: @Composable () -> Unit = {},
-    onSwipe: ((SwipeDirection) -> Unit)? = null,
+    kindSwipe: KindSwipe? = null,
 ) {
     val pickers = rememberExpenseIncomePickerState()
     val caret = rememberAmountCaret(state.amountText)
@@ -219,7 +227,7 @@ internal fun ExpenseIncomeEditor(
             ExpenseIncomeDetailsFooter(state, ctaLabel, onSave, addAnother, onAddAnotherChange)
         },
         overlay = overlay,
-        onSwipe = onSwipe,
+        kindSwipe = kindSwipe,
     )
 
     ExpenseIncomePickers(state, actions, pickers, onNavigateCreateCategory)

@@ -11,7 +11,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.dialog.FinoraAlert
 import com.yehor.finora.designsystem.component.input.SmallPill
-import com.yehor.finora.designsystem.gesture.SwipeDirection
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
@@ -128,7 +127,7 @@ internal fun TransferEditor(
     shelfScroll: ScrollState,
     onNavigateCreateCategory: ((String) -> Unit)? = null,
     overlay: @Composable () -> Unit = {},
-    onSwipe: ((SwipeDirection) -> Unit)? = null,
+    kindSwipe: KindSwipe? = null,
 ) {
     val pickers = rememberTransferPickerState()
     // One caret per side: switching sides starts at the end of the other amount.
@@ -158,7 +157,7 @@ internal fun TransferEditor(
         },
         shelfFooter = { TransferDetailsFooter(state, onSave) },
         overlay = overlay,
-        onSwipe = onSwipe,
+        kindSwipe = kindSwipe,
     )
 
     TransferPickers(state, actions, pickers, onNavigateCreateCategory)

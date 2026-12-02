@@ -120,6 +120,8 @@ fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
                     onPrevious = { swipe(SwipeDirection.PREVIOUS) },
                     onNext = { swipe(SwipeDirection.NEXT) },
                     enabled = navigator.isAtTabRoot,
+                    hasPrevious = navigator.currentTab.neighbour(SwipeDirection.PREVIOUS) != null,
+                    hasNext = navigator.currentTab.neighbour(SwipeDirection.NEXT) != null,
                 )
             CompositionLocalProvider(LocalShellBottomPadding provides shellBottom) {
                 FinoraNavDisplay(navigator, entries, contentModifier)

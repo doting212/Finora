@@ -18,4 +18,19 @@ class HorizontalSwipeTest {
     @Test fun `equal horizontal and vertical is no swipe`() = assertNull(decide(dx = -300f, dy = -300f))
     @Test fun `no horizontal movement is no swipe`() = assertNull(decide(dx = 0f, vx = 0f))
     @Test fun `zero width never divides into a swipe`() = assertNull(swipeDecision(-10f, 0f, 0f, 0f, 100f, 30f))
+
+    @Test
+    fun `finger right leans toward previous`() =
+        assertEquals(120f, swipeFollowLimit(10f, 1000f, hasPrevious = true, hasNext = false), 0.01f)
+
+    @Test
+    fun `finger left leans toward next`() = assertEquals(
+        120f,
+        swipeFollowLimit(-10f, 1000f, hasPrevious = false, hasNext = true),
+        0.01f
+    )
+
+    @Test
+    fun `an end leans half as far`() =
+        assertEquals(60f, swipeFollowLimit(-10f, 1000f, hasPrevious = true, hasNext = false), 0.01f)
 }
