@@ -1,7 +1,9 @@
 package com.yehor.finora.designsystem.gesture
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HorizontalSwipeTest {
@@ -33,4 +35,8 @@ class HorizontalSwipeTest {
     @Test
     fun `an end leans half as far`() =
         assertEquals(60f, swipeFollowLimit(-10f, 1000f, hasPrevious = true, hasNext = false), 0.01f)
+
+    @Test fun `a clear sideways drag is a claim`() = assertTrue(isClaim(dx = -40f, dy = 10f, touchSlop = 8f))
+    @Test fun `within twice the slop is no claim`() = assertFalse(isClaim(dx = -16f, dy = 0f, touchSlop = 8f))
+    @Test fun `a diagonal drag is no claim`() = assertFalse(isClaim(dx = -60f, dy = 40f, touchSlop = 8f))
 }

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.snap
@@ -37,7 +36,6 @@ object FinoraMotion {
     val EaseDrawer: Easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
     val press: SpringSpec<Float> = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
-    val sheet: TweenSpec<Float> = TweenSpec(durationMillis = 350, easing = EaseDrawer)
 
     /** Overshooting spring, only for motion the user started on purpose (FAB open: rotation and dial). */
     val bouncy: SpringSpec<Float> = spring(0.6f, 400f)

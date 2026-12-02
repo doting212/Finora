@@ -1,6 +1,5 @@
 package com.yehor.finora.ui.analytics
 
-import android.view.ViewConfiguration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animate
@@ -46,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -72,6 +70,10 @@ import com.yehor.finora.designsystem.component.sheet.FinoraSheet
 import com.yehor.finora.designsystem.component.sheet.RangeWheelsSheet
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.gesture.SWIPE_MIN_FLING_VELOCITY
+import com.yehor.finora.designsystem.gesture.rubberBand
+import com.yehor.finora.designsystem.gesture.rubberBandInverse
+import com.yehor.finora.designsystem.gesture.rubberBandSlope
 import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
@@ -166,12 +168,17 @@ internal fun StatsPeriodBlock(
     LaunchedEffect(name) { lastShift = null }
     val reduceMotion = rememberReduceMotion()
     val haptics = LocalHapticFeedback.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val thresholdPx = with(LocalDensity.current) { PeriodSwipeThreshold.toPx() }
+    val minFlingPx = with(LocalDensity.current) { SWIPE_MIN_FLING_VELOCITY.toPx() }
+    val edgeLimitPx = with(LocalDensity.current) { PeriodSwipeEdgeLimit.toPx() }
     // The title's horizontal offset. Written synchronously by the drag so no queued write can land after the release
     // and leave the title off-centre; only the settle back to 0 runs in a coroutine, cancelled by the next drag.
     var dragPx by remember { mutableFloatStateOf(0f) }
+    // The finger's travel behind dragPx: forward with nothing after the current period, the title only gives a little.
+    var travelPx by remember { mutableFloatStateOf(0f) }
+    fun placeTitle(travel: Float): Float =
+        if (travel < 0f && !canShiftForward) rubberBand(travel, edgeLimitPx) else travel
     var settleJob by remember { mutableStateOf<Job?>(null) }
     val shift: (Int) -> Unit = { step ->
         lastShift = name to step
@@ -198,29 +205,43 @@ internal fun StatsPeriodBlock(
                         // finger. It also takes over from the tab swipe, which gives up once a child consumes a move.
                         .draggable(
                             orientation = Orientation.Horizontal,
-                            state = rememberDraggableState { delta -> dragPx += delta },
-                            onDragStarted = { settleJob?.cancel() },
+                            state = rememberDraggableState { delta ->
+                                travelPx += delta
+                                dragPx = placeTitle(travelPx)
+                            },
+                            // Grabbed mid-settle: carry on from where the title is.
+                            onDragStarted = {
+                                settleJob?.cancel()
+                                travelPx = if (dragPx < 0f && !canShiftForward) rubberBandInverse(dragPx, edgeLimitPx) else dragPx
+                            },
                             onDragStopped = { velocity ->
                                 val dragged = dragPx
                                 val step = periodSwipeStep(
                                     dragPx = dragged,
                                     velocityPx = velocity,
                                     thresholdPx = thresholdPx,
-                                    minFlingVelocityPx = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat(),
+                                    minFlingVelocityPx = minFlingPx,
                                     canShiftForward = canShiftForward,
                                 )
                                 if (step != 0) {
                                     haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                     shift(step)
-                                    dragPx = 0f
-                                } else if (reduceMotion) {
+                                }
+                                // Committed or not, the offset springs home carrying the finger's velocity: on a commit
+                                // it moves both titles while they slide, so the old one leaves from where the finger
+                                // left it instead of jumping back to centre first.
+                                // In the give past the last period the title moves slower than the finger: hand over its own speed.
+                                val slope = if (travelPx < 0f && !canShiftForward) rubberBandSlope(travelPx, edgeLimitPx) else 1f
+                                travelPx = 0f
+                                if (reduceMotion) {
                                     dragPx = 0f
                                 } else {
                                     settleJob = scope.launch {
                                         animate(
-                                            dragged,
-                                            0f,
-                                            animationSpec = FinoraMotion.settle()
+                                            initialValue = dragged,
+                                            targetValue = 0f,
+                                            initialVelocity = velocity * slope,
+                                            animationSpec = FinoraMotion.settle(),
                                         ) { value, _ ->
                                             dragPx = value
                                         }

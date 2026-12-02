@@ -112,7 +112,12 @@ internal fun EditorScaffold(
 
     val progress by animateFloatAsState(
         targetValue = if (open) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else FinoraMotion.sheet,
+        // The same length and curve as the shelf's own slide each way, so the amount and the shelf move as one.
+        animationSpec = when {
+            reduceMotion -> snap()
+            open -> FinoraMotion.editorEnter()
+            else -> FinoraMotion.editorExit()
+        },
         label = "shelfProgress",
     )
 
@@ -139,7 +144,8 @@ internal fun EditorScaffold(
                     hasNext = kindSwipe?.hasNext ?: false,
                     state = kindSwipe?.state,
                 ),
-                amountProgress = { progress },
+                // Dragging the shelf down grows the amount back in step with the finger (read in the layer: no recomposition).
+                amountProgress = { progress * (1f - sheetDrag.dismissFraction) },
                 // The same scrim dims the status bar and top bar band behind ✕, the kind pill and the ⋯ menu,
                 // so the screen is one even tone while those controls stay bright and usable.
                 topBackdrop = {

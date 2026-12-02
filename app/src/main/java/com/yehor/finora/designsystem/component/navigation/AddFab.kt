@@ -157,7 +157,7 @@ private fun Fab(
     )
     val rotation = animateFloatAsState(
         if (open) 135f else 0f,
-        animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
+        animationSpec = if (reduce) snap() else if (open) FinoraMotion.bouncy else FinoraMotion.settle(),
         label = "fabRotation",
     )
     // Stays mint while open: the X is the selected, active control of the dial.
@@ -233,7 +233,7 @@ private fun DialRow(item: SpeedDialItem, visible: Boolean, delayMs: Long, reduce
     }
     val animated = animateFloatAsState(
         if (shown) 1f else 0f,
-        animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
+        animationSpec = if (reduce) snap() else if (shown) FinoraMotion.bouncy else FinoraMotion.settle(),
         label = "dialItem",
     )
     // Composition only sees the row leaving; the spring itself is read in the layer.

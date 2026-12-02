@@ -237,7 +237,7 @@ internal fun StatsTrendCard(
 /**
  * True only while this screen's back stack entry is RESUMED: not while it is still entering (the
  * transition has not settled) or already leaving. Gates the WaveChart "today" pulse so an idle or
- * off-screen Statistics requests no frames.
+ * off-screen Statistics or Home requests no frames.
  */
 @Composable
 internal fun rememberScreenLive(): Boolean {

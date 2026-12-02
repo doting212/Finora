@@ -97,6 +97,8 @@ internal fun HomeChartPager(
                         if (reduceMotion) pagerState.scrollToPage(page) else pagerState.animateScrollToPage(page)
                     }
                 }
+                // Off screen, entering, leaving or under another screen (the editor), the chart requests no pulse frames.
+                val screenLive = rememberScreenLive()
                 HorizontalPager(
                     state = pagerState,
                     reverseLayout = true,
@@ -104,8 +106,8 @@ internal fun HomeChartPager(
                     key = { it },
                     modifier = Modifier.fillMaxWidth(),
                 ) { index ->
-                    // Only the settled page breathes; the pre-composed neighbours stay idle.
-                    HomeChartPage(anchor.shifted(-index), today, display, chartFor, live = pagerState.settledPage == index)
+                    // Only the settled page of a visible Home breathes; the pre-composed neighbours stay idle.
+                    HomeChartPage(anchor.shifted(-index), today, display, chartFor, live = screenLive && pagerState.settledPage == index)
                 }
                 PageDots(pagerState.currentPage, Modifier.fillMaxWidth().padding(top = 4.dp))
             }

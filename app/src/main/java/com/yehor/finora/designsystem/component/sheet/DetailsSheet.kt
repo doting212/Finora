@@ -51,18 +51,38 @@ import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val DragDismissDistance = 80.dp
-private const val DRAG_DISMISS_VELOCITY = 1200f
 private const val SCRIM_ALPHA = 0.45f
+
+/** A downward fling at least this fast (per second) dismisses from anywhere. In dp, so it feels the same on any screen. */
+private val DragDismissVelocity = 440.dp
+
+/** Let go while pushing back up at least this fast (per second) and the sheet stays, even below [DragDismissDistance]. */
+private val DragKeepVelocity = 100.dp
 
 /** How far the sheet can be pulled above its resting place: a rubber-band limit, not a hard stop. */
 private val OverscrollLimit = 32.dp
 
-/** A sheet dismissed by a slow drag still leaves at least this fast (px/s), so it never crawls off. */
-private const val MIN_FLY_OUT_VELOCITY = 2000f
+/** A sheet dismissed by a slow drag still leaves at least this fast (per second), so it never crawls off. */
+private val MinFlyOutVelocity = 720.dp
+
+/**
+ * Whether a drag released at [offset] px below rest, moving at [velocity] px/s (down is positive), dismisses the
+ * sheet: a fast downward fling always does; otherwise past [dismissDistance], unless the finger was pushing the
+ * sheet back up faster than [keepVelocity] (the user changed their mind).
+ */
+internal fun sheetDragDismisses(
+    offset: Float,
+    velocity: Float,
+    dismissDistance: Float,
+    dismissVelocity: Float,
+    keepVelocity: Float,
+): Boolean = velocity > dismissVelocity || (offset > dismissDistance && velocity > -keepVelocity)
 
 /**
  * The drag of a [DetailsSheet]: where the sheet is, so its [SheetScrim] can fade as it goes down.
@@ -93,13 +113,13 @@ fun rememberSheetDragState(): SheetDragState = remember { SheetDragState() }
 
 /**
  * Bottom sheet with a drag handle, a [header] that is also a drag-to-dismiss zone, a scrolling [content] and a
- * pinned [footer]. Handle tap and dragging the header down (80dp or a 1200 px/s fling) ask [confirmDismiss]
+ * pinned [footer]. Handle tap and dragging the header down (80dp, or a 440dp/s fling) ask [confirmDismiss]
  * first: true calls [onDismiss]; false keeps the sheet open and a drag springs back to place (reduce motion: snaps).
  * [handleLabel] is the accessibility label of the handle tap.
  *
  * The sheet follows the finger 1:1 down and with rubber-band resistance up ([OverscrollLimit]), and can be
  * grabbed again mid-animation. On release it keeps the finger's velocity: a dismissing drag flies off screen
- * first (at least [MIN_FLY_OUT_VELOCITY]) and then calls [onDismiss], so the caller's exit plays off screen; a
+ * first (at least [MinFlyOutVelocity]) and then calls [onDismiss], so the caller's exit plays off screen; a
  * kept one springs back. Pass the same [drag] to the [SheetScrim] so the scrim fades as the sheet goes down.
  */
 @Composable
@@ -119,7 +139,13 @@ fun DetailsSheet(
     val scope = rememberCoroutineScope()
     val reduceMotionDrag = rememberReduceMotion()
     val dismissDistance = with(density) { DragDismissDistance.toPx() }
+    val dismissVelocity = with(density) { DragDismissVelocity.toPx() }
+    val keepVelocity = with(density) { DragKeepVelocity.toPx() }
+    val minFlyOutVelocity = with(density) { MinFlyOutVelocity.toPx() }
     val overscrollLimit = with(density) { OverscrollLimit.toPx() }
+    // The one pending position write of the drag. A write still queued when the finger lifts would otherwise
+    // run after the release animation starts and cancel it (Animatable's mutex), freezing the sheet mid-way.
+    val snapJob = remember { arrayOfNulls<Job>(1) }
     fun place(travel: Float): Float =
         if (travel >= 0f) travel else rubberBand(travel, overscrollLimit)
 
@@ -136,7 +162,8 @@ fun DetailsSheet(
     val dragState = rememberDraggableState { delta ->
         drag.travel += delta
         val target = place(drag.travel)
-        scope.launch { drag.offset.snapTo(target) }
+        snapJob[0]?.cancel()
+        snapJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.offset.snapTo(target) }
     }
     val fill = MaterialTheme.colorScheme.surfaceContainerLow
 
@@ -185,15 +212,23 @@ fun DetailsSheet(
                                 if (at >= 0f) at else rubberBandInverse(at, overscrollLimit)
                         },
                         onDragStopped = { velocity ->
-                            if (drag.offset.value > dismissDistance || velocity > DRAG_DISMISS_VELOCITY) {
+                            // Land the last finger position first, so nothing queued can cancel the release.
+                            snapJob[0]?.cancel()
+                            drag.offset.snapTo(place(drag.travel))
+                            val dismisses = sheetDragDismisses(
+                                offset = drag.offset.value,
+                                velocity = velocity,
+                                dismissDistance = dismissDistance,
+                                dismissVelocity = dismissVelocity,
+                                keepVelocity = keepVelocity,
+                            )
+                            if (dismisses) {
                                 if (confirmDismiss()) {
                                     if (!reduceMotionDrag && drag.heightPx > 0f) {
                                         drag.offset.animateTo(
                                             drag.heightPx,
                                             FinoraMotion.settle(),
-                                            initialVelocity = velocity.coerceAtLeast(
-                                                MIN_FLY_OUT_VELOCITY
-                                            ),
+                                            initialVelocity = velocity.coerceAtLeast(minFlyOutVelocity),
                                         )
                                     }
                                     onDismiss()

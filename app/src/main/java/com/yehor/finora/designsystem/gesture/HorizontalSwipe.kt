@@ -1,6 +1,5 @@
 package com.yehor.finora.designsystem.gesture
 
-import android.view.ViewConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,7 +15,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.designsystem.motion.FinoraMotion
@@ -33,6 +31,19 @@ internal const val SWIPE_DISTANCE_FRACTION = 0.25f
 
 /** A fling must also cover at least this horizontal distance, so a quick twitch is not a swipe. */
 internal val SWIPE_MIN_FLING_DISTANCE = 24.dp
+
+/**
+ * A fling must be at least this fast (per second) to swipe short of [SWIPE_DISTANCE_FRACTION]. The platform's
+ * minimum fling (~50dp/s) let almost any slow release switch; this matches a pager's snap threshold.
+ */
+internal val SWIPE_MIN_FLING_VELOCITY = 400.dp
+
+/**
+ * Whether a drag of ([dx], [dy]) px is clearly horizontal: more than twice [touchSlop] sideways and at least twice
+ * as far sideways as vertically. Only such a drag leans the content and can swipe.
+ */
+internal fun isClaim(dx: Float, dy: Float, touchSlop: Float): Boolean =
+    abs(dx) > 2 * touchSlop && abs(dx) > 2 * abs(dy)
 
 /**
  * How far the content can follow the finger, as a fraction of the width: a rubber-band limit. The
@@ -156,10 +167,7 @@ fun Modifier.horizontalSwipe(
     hasNext: Boolean = true,
     state: HorizontalSwipeState? = null,
 ): Modifier = composed {
-    val context = LocalContext.current
-    val minFling = remember(context) {
-        ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
-    }
+    val minFling = with(LocalDensity.current) { SWIPE_MIN_FLING_VELOCITY.toPx() }
     val minFlingDistance = with(LocalDensity.current) { SWIPE_MIN_FLING_DISTANCE.toPx() }
     val reduceMotion = rememberReduceMotion()
     val follow = state ?: rememberHorizontalSwipeState()
@@ -209,6 +217,9 @@ fun Modifier.horizontalSwipe(
                     if (!change.pressed) {
                         val velocityX = tracker.calculateVelocity().x
                         if (claimed) release(velocityX)
+                        // Only a drag that is clearly horizontal can swipe; a quick flick may lift on the same
+                        // event that crosses the claim, so the up's own travel counts too.
+                        if (!claimed && !isClaim(drag.x, drag.y, viewConfiguration.touchSlop)) return@awaitEachGesture
                         when (
                             swipeDecision(
                                 dx = drag.x,
@@ -226,10 +237,7 @@ fun Modifier.horizontalSwipe(
                         return@awaitEachGesture
                     }
                     if (!claimed) {
-                        claimed =
-                            abs(drag.x) > 2 * viewConfiguration.touchSlop && abs(drag.x) > 2 * abs(
-                                drag.y
-                            )
+                        claimed = isClaim(drag.x, drag.y, viewConfiguration.touchSlop)
                         if (claimed) {
                             claimX = drag.x
                             val at = follow.offsetX
