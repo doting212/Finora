@@ -23,6 +23,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yehor.finora.designsystem.gesture.SwipeDirection
+import com.yehor.finora.designsystem.gesture.rememberHorizontalSwipeState
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,7 +55,16 @@ class EditorScaffoldSwipeTest {
                     shelfScroll = rememberScrollState(),
                     shelfContent = {},
                     shelfFooter = {},
-                    onSwipe = if (swipeOn) ({ swipes += it }) else null,
+                    kindSwipe = if (swipeOn) {
+                        KindSwipe(
+                            onSwipe = { swipes += it },
+                            hasPrevious = true,
+                            hasNext = true,
+                            state = rememberHorizontalSwipeState(),
+                        )
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -101,7 +111,7 @@ class EditorScaffoldSwipeTest {
     }
 
     @Test
-    fun nullOnSwipeLeavesKeysClickable() {
+    fun nullKindSwipeLeavesKeysClickable() {
         setContent(swipeOn = false)
         rule.onNodeWithTag("bar").performTouchInput { swipeLeft() }
         rule.onNodeWithTag("key").performTouchInput { click() }
