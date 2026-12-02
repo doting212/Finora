@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +45,7 @@ import com.yehor.finora.designsystem.component.list.FinoraVerticalDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.domain.account.Account
@@ -152,7 +151,9 @@ internal fun LazyListScope.tagDetailItems(
                     link = stringResource(R.string.stats_all_n, figures.operationCount),
                     onLink = { actions.onOpenTransactions(tab.filter) },
                 )
-                GroupedCard(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                GroupedCard(Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)) {
                     tab.recent.forEach { item -> TransactionRow(item, onClick = { actions.onOpenTransaction(item) }) }
                 }
             }
@@ -176,7 +177,9 @@ internal fun TagChips(
     Column(modifier.fillMaxWidth()) {
         val (on, off) = tags.partition { it.id in picked }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             on.forEach { tag ->
@@ -220,9 +223,13 @@ internal fun TagFigures(
 ) {
     val finance = MaterialTheme.finance
     val scheme = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier
+        .fillMaxWidth()
+        .padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         GroupedCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Row(Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)) {
                 Figure(R.string.stats_total_income, figures.income, finance.income, signed = false) { onOpen(setOf(OperationType.INCOME)) }
                 FinoraVerticalDivider(Modifier.align(Alignment.CenterVertically), height = 36.dp)
                 Figure(R.string.stats_total_expense, figures.expense, scheme.onSurface, signed = false) { onOpen(setOf(OperationType.EXPENSE)) }
@@ -243,8 +250,11 @@ internal fun TagFigures(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .pressScale(interaction)
-                        .clickable(interactionSource = interaction, indication = LocalIndication.current) { onOpen(setOf(OperationType.TRANSFER)) }
+                        .pressScale(interaction, PressScale.ROW)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current
+                        ) { onOpen(setOf(OperationType.TRANSFER)) }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -283,7 +293,12 @@ private fun RowScope.Figure(label: Int, cell: Cell?, color: Color, signed: Boole
             .weight(1f)
             .pressScale(interaction)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = cell != null, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = cell != null,
+                onClick = onClick
+            )
             .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -331,9 +346,15 @@ internal fun OverTimeCard(
         }
         val values = trendValues(points, today)
         val amounts = points.map { cellText(it.cell) }
-        GroupedCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        GroupedCard(Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)) {
             // The 16dp padding leaves room for the wave's glow, which the card clips.
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp).height(110.dp)) {
+            Box(Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 14.dp)
+                .height(110.dp)) {
                 WaveChart(
                     values = values,
                     modifier = Modifier.fillMaxSize(),
@@ -345,7 +366,9 @@ internal fun OverTimeCard(
             }
             val picks = listOf(0, points.lastIndex / 2, points.lastIndex).distinct()
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = if (picks.size == 1) Arrangement.Center else Arrangement.SpaceBetween,
             ) {
                 picks.forEach { i ->
@@ -362,7 +385,9 @@ internal fun OverTimeCard(
                     label = stringResource(R.string.stats_open_bucket, dateBucketName(pick.bucket, unit, today, locale)),
                     active = false,
                     onClick = { onOpenBucket(pick.bucket) },
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp),
                 )
             }
         }

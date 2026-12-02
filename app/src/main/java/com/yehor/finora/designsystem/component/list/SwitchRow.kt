@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 
 /** A [ListRow] with a trailing switch; the whole row toggles [checked] (`Role.Switch`). */
@@ -26,7 +27,7 @@ fun SwitchRow(
         subtitle = subtitle,
         trailing = { Switch(checked = checked, onCheckedChange = null) },
         modifier = modifier
-            .pressScale(interaction)
+            .pressScale(interaction, PressScale.ROW)
             .toggleable(
                 value = checked,
                 interactionSource = interaction,

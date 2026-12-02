@@ -2,7 +2,6 @@ package com.yehor.finora.designsystem.component.display
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -22,6 +21,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
+import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 
 /** Formatted amount with the decimals in the amount colour at 70% alpha and 60% size; a changed value slides in vertically. */
@@ -48,8 +48,10 @@ fun AmountText(
         transitionSpec = {
             // A bigger value enters from below, a smaller one from above.
             val dir = if ((targetState.numericValue() ?: 0.0) >= (initialState.numericValue() ?: 0.0)) 1 else -1
-            (slideInVertically(tween(250)) { it / 2 * dir } + fadeIn(tween(250))) togetherWith
-                (slideOutVertically(tween(250)) { -it / 2 * dir } + fadeOut(tween(150))) using
+            (slideInVertically(FinoraMotion.fade()) { it / 2 * dir } + fadeIn(FinoraMotion.fade())) togetherWith
+                    (slideOutVertically(FinoraMotion.fade()) { -it / 2 * dir } + fadeOut(
+                        FinoraMotion.reducedFade()
+                    )) using
                 SizeTransform(clip = false)
         },
         label = "amount",

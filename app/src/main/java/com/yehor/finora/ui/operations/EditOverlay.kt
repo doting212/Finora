@@ -367,7 +367,7 @@ private fun AnimatedVisibilityScope.OverlayStages(
             SheetScrim(
                 onClick = { if (confirmDismiss()) onDismiss() },
                 modifier = Modifier.animateEnterExit(
-                    enter = fadeIn(if (reduceMotion) FinoraMotion.reducedFade() else FinoraMotion.editorExit()),
+                    enter = fadeIn(if (reduceMotion) FinoraMotion.reducedFade() else FinoraMotion.scrimIn()),
                     exit = if (reduceMotion) ExitTransition.None else fadeOut(FinoraMotion.fade()),
                 ),
             )
@@ -382,8 +382,12 @@ private fun AnimatedVisibilityScope.OverlayStages(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .animateEnterExit(
-                        enter = if (reduceMotion) fadeIn(FinoraMotion.reducedFade()) else slideInVertically(FinoraMotion.editorEnter()) { it },
-                        exit = if (reduceMotion) ExitTransition.None else slideOutVertically(FinoraMotion.editorExit()) { it },
+                        enter = if (reduceMotion) fadeIn(FinoraMotion.reducedFade()) else slideInVertically(
+                            FinoraMotion.editorEnter()
+                        ) { it },
+                        exit = if (reduceMotion) ExitTransition.None else slideOutVertically(
+                            FinoraMotion.editorExit()
+                        ) { it },
                     ),
                 content = body,
             )

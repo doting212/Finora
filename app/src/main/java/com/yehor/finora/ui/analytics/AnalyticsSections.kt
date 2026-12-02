@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,7 @@ import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
 import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.PillShape
@@ -219,7 +221,12 @@ internal fun StatsSectionTitle(
             Box(
                 Modifier
                     .heightIn(min = 48.dp)
-                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onLink),
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onLink
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -269,8 +276,12 @@ internal fun StatRow(
             .then(
                 if (onClick != null) {
                     Modifier
-                        .pressScale(interaction)
-                        .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+                        .pressScale(interaction, PressScale.ROW)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            onClick = onClick
+                        )
                 } else {
                     Modifier
                 },
@@ -372,6 +383,8 @@ internal fun CategoryCard(
         if (!report.showsAllDirect()) {
             CategorySplit(report, measure, categories, Modifier.padding(top = 12.dp))
         }
+        // A short shift with the fade: a level change, not a page turn.
+        val drillShift = with(LocalDensity.current) { FinoraMotion.DrillShift.roundToPx() }
         AnimatedContent(
             targetState = report,
             contentKey = { level -> level.breadcrumb.map { it.id } },
@@ -381,8 +394,12 @@ internal fun CategoryCard(
                 } else {
                     // Deeper: the new level comes in from the right; back: from the left.
                     val dir = if (targetState.breadcrumb.size > initialState.breadcrumb.size) 1 else -1
-                    (slideInHorizontally(FinoraMotion.drill()) { it * dir } + fadeIn(FinoraMotion.drill())) togetherWith
-                        (slideOutHorizontally(FinoraMotion.drill()) { -it * dir } + fadeOut(FinoraMotion.drillOut())) using
+                    (slideInHorizontally(FinoraMotion.drill()) { drillShift * dir } + fadeIn(
+                        FinoraMotion.drill()
+                    )) togetherWith
+                            (slideOutHorizontally(FinoraMotion.drill()) { -drillShift * dir } + fadeOut(
+                                FinoraMotion.drillOut()
+                            )) using
                         SizeTransform(clip = false)
                 }
             },
@@ -465,8 +482,13 @@ private fun DrillHeader(category: Category, tint: Color, report: CategoryReport,
     Row(
         Modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -548,7 +570,7 @@ private fun EmptyChildrenFold(
     val reduceMotion = rememberReduceMotion()
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else FinoraMotion.settle(),
+        animationSpec = if (reduceMotion) snap() else FinoraMotion.rotate(),
         label = "foldChevron",
     )
     AnimatedVisibility(
@@ -575,8 +597,12 @@ private fun EmptyChildrenFold(
     Row(
         Modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) { expanded = !expanded }
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button
+            ) { expanded = !expanded }
             .semantics { stateDescription = state }
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),

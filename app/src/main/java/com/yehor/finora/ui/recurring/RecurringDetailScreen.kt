@@ -65,6 +65,7 @@ import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.component.navigation.TopBar
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
 import com.yehor.finora.designsystem.theme.FinoraSpacing
@@ -401,7 +402,7 @@ private fun HistoryLine(onClick: (() -> Unit)? = null, content: @Composable RowS
             .let {
                 if (onClick != null) {
                     it
-                        .pressScale(interaction)
+                        .pressScale(interaction, PressScale.ROW)
                         .clickable(
                             interactionSource = interaction,
                             indication = LocalIndication.current,

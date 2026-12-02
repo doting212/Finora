@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 
 /**
@@ -40,7 +41,7 @@ fun ListRow(
     val interaction = remember { MutableInteractionSource() }
     val clickable = if (onClick != null || onLongClick != null) {
         Modifier
-            .pressScale(interaction)
+            .pressScale(interaction, PressScale.ROW)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,

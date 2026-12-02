@@ -224,7 +224,11 @@ internal fun CategoriesContent(
                 }
             } else {
                 item(key = "tree") {
-                    GroupedCard(if (reduceMotion) Modifier else Modifier.animateContentSize()) {
+                    GroupedCard(
+                        if (reduceMotion) Modifier else Modifier.animateContentSize(
+                            FinoraMotion.settle()
+                        )
+                    ) {
                         if (state.reordering) {
                             CategoryReorderTree(
                                 nodes = state.tree.rootsOf(state.type),
@@ -406,7 +410,7 @@ private fun ExpandChevron(expanded: Boolean, onToggle: () -> Unit, modifier: Mod
     val reduceMotion = rememberReduceMotion()
     val rotation = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else FinoraMotion.bouncy,
+        animationSpec = if (reduceMotion) snap() else FinoraMotion.rotate(),
         label = "chevron",
     )
     RoundIconButton(

@@ -192,7 +192,7 @@ private fun ShelfScrim(
 ) {
     AnimatedVisibility(
         visible = open,
-        enter = if (reduceMotion) EnterTransition.None else fadeIn(FinoraMotion.editorExit()),
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(FinoraMotion.scrimIn()),
         exit = if (reduceMotion) ExitTransition.None else fadeOut(FinoraMotion.fade()),
     ) {
         SheetScrim(onClick = onClick, modifier = modifier)

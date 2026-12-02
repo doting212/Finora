@@ -58,22 +58,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.yehor.finora.designsystem.component.button.SoftButton
-import com.yehor.finora.designsystem.component.list.FinoraDivider
-import com.yehor.finora.designsystem.component.list.ReorderHandle
-import com.yehor.finora.designsystem.component.list.ReorderableColumn
-import com.yehor.finora.designsystem.component.list.RoundIcon
-import com.yehor.finora.designsystem.component.list.TileIconShape
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.chart.SplitBar
 import com.yehor.finora.designsystem.chart.WaveChart
 import com.yehor.finora.designsystem.component.button.RoundIconButton
+import com.yehor.finora.designsystem.component.button.SoftButton
 import com.yehor.finora.designsystem.component.button.TextAction
 import com.yehor.finora.designsystem.component.display.AmountText
+import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
+import com.yehor.finora.designsystem.component.list.ReorderHandle
+import com.yehor.finora.designsystem.component.list.ReorderableColumn
+import com.yehor.finora.designsystem.component.list.RoundIcon
+import com.yehor.finora.designsystem.component.list.TileIconShape
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
 import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
@@ -92,8 +93,8 @@ import com.yehor.finora.domain.money.Money
 import com.yehor.finora.ui.common.ColorPalette
 import com.yehor.finora.ui.navigation.BindShellFab
 import com.yehor.finora.ui.navigation.ShellFabClearance
-import java.math.BigDecimal
 import com.yehor.finora.ui.navigation.shellBottomPadding
+import java.math.BigDecimal
 
 @StringRes
 fun AccountType.labelRes(): Int = when (this) {
@@ -169,7 +170,9 @@ fun AccountsContent(
     BackHandler(enabled = state.reordering) { finishReorder() }
     DisposableEffect(Unit) { onDispose { finishReorder() } }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier
+        .fillMaxSize()
+        .statusBarsPadding()) {
         Row(
             Modifier.padding(start = FinoraSpacing.screen, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -178,7 +181,9 @@ fun AccountsContent(
                 stringResource(R.string.accounts_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f).semantics { heading() },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
             )
             if (state.reordering) {
                 TextAction(stringResource(R.string.selector_done), onFinishReorder)
@@ -197,7 +202,10 @@ fun AccountsContent(
         }
         if (isEmpty) {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = FinoraSpacing.screen, vertical = 18.dp).padding(bottom = shellBottomPadding),
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = FinoraSpacing.screen, vertical = 18.dp)
+                    .padding(bottom = shellBottomPadding),
                 verticalArrangement = Arrangement.Center,
             ) {
                 AccountsEmptyState(
@@ -289,7 +297,9 @@ private fun AccountsTotalHeader(state: AccountsUiState, valuation: ValuationCard
     val scheme = MaterialTheme.colorScheme
     val total = valuation.total
     val currencyCode = total?.currency?.code ?: state.displayCurrency?.code.orEmpty()
-    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 16.dp)) {
+    Column(Modifier
+        .fillMaxWidth()
+        .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -357,8 +367,12 @@ private fun AccountRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) { onOpen(a.id) }
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button
+            ) { onOpen(a.id) }
             .heightIn(min = AccountRowMinHeight)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -465,7 +479,7 @@ private fun ArchivedSection(
     val reduce = rememberReduceMotion()
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
+        animationSpec = if (reduce) snap() else FinoraMotion.rotate(),
         label = "archivedChevron",
     )
     val stateText = stringResource(
@@ -474,15 +488,22 @@ private fun ArchivedSection(
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
     val interaction = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+    Column(Modifier
+        .fillMaxWidth()
+        .padding(top = 18.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .pressScale(interaction)
+                .pressScale(interaction, PressScale.ROW)
                 .clip(shape)
                 .border(hairline(MaterialTheme.finance.isDark), shape)
                 .semantics(mergeDescendants = true) { stateDescription = stateText }
-                .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onToggle)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onToggle
+                )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -516,10 +537,16 @@ private fun ArchivedSection(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = if (reduce) fadeIn(snap()) else expandVertically() + fadeIn(),
-            exit = if (reduce) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+            enter = if (reduce) fadeIn(snap()) else expandVertically(FinoraMotion.settle()) + fadeIn(
+                FinoraMotion.fade()
+            ),
+            exit = if (reduce) fadeOut(snap()) else shrinkVertically(FinoraMotion.settle()) + fadeOut(
+                FinoraMotion.reducedFade()
+            ),
         ) {
-            GroupedCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            GroupedCard(Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)) {
                 archived.forEachIndexed { index, item ->
                     if (index > 0) FinoraDivider(start = 14.dp, end = 14.dp)
                     AccountRow(item, trend = null, onOpen = onOpen, onRestore = onRestore)

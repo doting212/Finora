@@ -54,8 +54,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -66,16 +66,17 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yehor.finora.designsystem.component.button.TextAction
-import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.button.RoundIconButton
+import com.yehor.finora.designsystem.component.button.TextAction
 import com.yehor.finora.designsystem.component.display.AmountText
 import com.yehor.finora.designsystem.component.input.FilterPill
 import com.yehor.finora.designsystem.component.input.SmallPill
+import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.component.list.SwitchRow
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.AmountStyle
@@ -90,8 +91,8 @@ import com.yehor.finora.domain.operation.TransactionDraftValidator
 import com.yehor.finora.domain.tag.Tag
 import com.yehor.finora.ui.common.ColorPalette
 import com.yehor.finora.ui.common.IconBadge
-import com.yehor.finora.ui.common.TagChip
 import com.yehor.finora.ui.common.PendingTagChip
+import com.yehor.finora.ui.common.TagChip
 import com.yehor.finora.ui.common.TagPicker
 import com.yehor.finora.ui.common.rememberTimeFormatter
 import kotlinx.coroutines.delay
@@ -239,8 +240,20 @@ internal fun EditorAmount(
                     .endClipped()
                     .textCaret(
                         shown = calculator.caretShown,
-                        displayOffset = AmountExpression.rawToDisplay(expression, calculator.caret, symbols.groupingSeparator),
-                        onTap = { calculator.place(AmountExpression.displayToRaw(expression, it, symbols.groupingSeparator)) },
+                        displayOffset = AmountExpression.rawToDisplay(
+                            expression,
+                            calculator.caret,
+                            symbols.groupingSeparator
+                        ),
+                        onTap = {
+                            calculator.place(
+                                AmountExpression.displayToRaw(
+                                    expression,
+                                    it,
+                                    symbols.groupingSeparator
+                                )
+                            )
+                        },
                     ) { layout },
             )
         }
@@ -274,7 +287,8 @@ internal fun EditorAmount(
 private fun Modifier.endClipped(): Modifier = this
     .clipToBounds()
     .layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+        val placeable =
+            measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
         val width = placeable.width.coerceAtMost(constraints.maxWidth)
         layout(width, placeable.height) { placeable.place(width - placeable.width, 0) }
     }
@@ -315,9 +329,14 @@ private fun Modifier.textCaret(
             drawContent()
             val result = layout()
             if (!shown || !visible || result == null) return@drawWithContent
-            val rect = result.getCursorRect(displayOffset.coerceIn(0, result.layoutInput.text.length))
+            val rect =
+                result.getCursorRect(displayOffset.coerceIn(0, result.layoutInput.text.length))
             val width = CaretWidth.toPx()
-            drawRect(color, topLeft = Offset(rect.left - width / 2, rect.top), size = Size(width, rect.height))
+            drawRect(
+                color,
+                topLeft = Offset(rect.left - width / 2, rect.top),
+                size = Size(width, rect.height)
+            )
         }
 }
 
@@ -417,8 +436,13 @@ internal fun ShelfRow(
     val interaction = remember { MutableInteractionSource() }
     val clickModifier = if (onClick != null) {
         Modifier
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick
+            )
     } else {
         Modifier
     }
@@ -429,7 +453,9 @@ internal fun ShelfRow(
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 36.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -587,7 +613,9 @@ internal fun RecentCategoriesRow(
     val recents = recentCategoryIds.mapNotNull { tree.category(it) }.take(6)
     val offerCreate = !hasCategoriesOfKind && onCreateCategory != null
     if (recents.isEmpty() && !offerCreate) return
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+    Column(Modifier
+        .fillMaxWidth()
+        .padding(top = 12.dp)) {
         if (recents.isNotEmpty()) {
             Text(
                 stringResource(R.string.transaction_form_recent),
@@ -597,7 +625,9 @@ internal fun RecentCategoriesRow(
             )
         }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -610,7 +640,11 @@ internal fun RecentCategoriesRow(
                         .width(68.dp)
                         .pressScale(interaction)
                         .clip(MaterialTheme.shapes.small)
-                        .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) { onSelectRecent(recent.id) }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button
+                        ) { onSelectRecent(recent.id) }
                         .padding(vertical = 6.dp)
                         .semantics(mergeDescendants = true) { this.selected = selected },
                 ) {
@@ -690,7 +724,9 @@ internal fun NoteShelfRow(
     onChange: (String) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -710,7 +746,9 @@ internal fun NoteShelfRow(
                     imeAction = ImeAction.Done,
                 ),
                 maxLines = 3,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
                 decorationBox = { inner ->
                     Box {
                         if (description.isEmpty()) {
@@ -772,7 +810,9 @@ internal fun TagsShelfRow(
                     onToggleTag = onToggleTag,
                     onAddPendingTag = onAddPendingTag,
                     onRemovePendingTag = onRemovePendingTag,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
                 )
             } else if (selected.isNotEmpty() || pendingTagNames.isNotEmpty()) {
                 FlowRow(

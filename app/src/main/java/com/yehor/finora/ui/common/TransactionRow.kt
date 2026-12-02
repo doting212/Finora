@@ -1,7 +1,6 @@
 package com.yehor.finora.ui.common
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +30,7 @@ import com.yehor.finora.designsystem.component.display.FinoraBadge
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
 import com.yehor.finora.designsystem.theme.finance
@@ -92,8 +92,12 @@ fun TransactionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
             .semantics(mergeDescendants = true) {}
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -124,7 +128,9 @@ fun TransactionRow(
                     Icon(
                         AppIcons.Recurring,
                         contentDescription = stringResource(R.string.recurring_marker),
-                        modifier = Modifier.padding(start = 6.dp).size(16.dp),
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

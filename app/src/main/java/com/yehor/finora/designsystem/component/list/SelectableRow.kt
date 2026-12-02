@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -39,6 +41,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.DISABLED_ALPHA
@@ -93,7 +97,9 @@ fun SelectableRow(
     val hasLeading = controlAtStart || icon != null
     val reasonStart = 14.dp + if (hasLeading) with(LocalDensity.current) { leadingWidthPx.toDp() } + 12.dp else 0.dp
     val controlSlot: @Composable () -> Unit = {
-        Box(Modifier.size(24.dp).alpha(controlAlpha), Alignment.Center) { RowControlMark(control, selected) }
+        Box(Modifier
+            .size(24.dp)
+            .alpha(controlAlpha), Alignment.Center) { RowControlMark(control, selected) }
     }
     Column(modifier) {
         ListRow(
@@ -114,7 +120,7 @@ fun SelectableRow(
             trailing = { if (!controlAtStart) controlSlot() },
             modifier = Modifier
                 .alpha(look.titleAlpha)
-                .pressScale(interaction)
+                .pressScale(interaction, PressScale.ROW)
                 .clickable(
                     interactionSource = interaction,
                     indication = LocalIndication.current,
@@ -130,8 +136,12 @@ fun SelectableRow(
         if (disabledReason != null) {
             AnimatedVisibility(
                 visible = reasonShown && !look.toggles,
-                enter = if (reduceMotion) EnterTransition.None else expandVertically(),
-                exit = if (reduceMotion) ExitTransition.None else shrinkVertically(),
+                enter = if (reduceMotion) EnterTransition.None else expandVertically(FinoraMotion.settle()) + fadeIn(
+                    FinoraMotion.fade()
+                ),
+                exit = if (reduceMotion) ExitTransition.None else shrinkVertically(FinoraMotion.settle()) + fadeOut(
+                    FinoraMotion.reducedFade()
+                ),
             ) {
                 Text(
                     disabledReason,

@@ -4,10 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,6 +14,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
@@ -41,10 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,13 +50,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.floor
 import com.yehor.finora.designsystem.motion.FinoraMotion
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.PillShape
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
+import kotlin.math.floor
 
 data class NavBarItem(
     val label: String,
@@ -78,7 +76,7 @@ private val MinLabelSize = 9.sp
  * Floating 56dp pill nav bar. Inactive items show a 20dp icon with a one-line `labelSmall` label
  * under it (the label is the tab's accessible name, the icon is decorative); the active one grows
  * into a primaryContainer pill with its label beside the icon (item weights spring with
- * [FinoraMotion.bouncy]). All inactive labels share one font size: the largest (up to
+ * [FinoraMotion.settle], no overshoot). All inactive labels share one font size: the largest (up to
  * `labelSmall`) at which the longest label fits its tab, so one long label never ends up smaller
  * than its neighbours.
  */
@@ -115,12 +113,12 @@ fun FinoraNavBar(
                 val active = index == selectedIndex
                 val weight by animateFloatAsState(
                     targetValue = if (active) ActiveWeight else 1f,
-                    animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
+                    animationSpec = if (reduce) snap() else FinoraMotion.settle(),
                     label = "navWeight",
                 )
                 val container by animateColorAsState(
                     if (active) scheme.primaryContainer else scheme.primaryContainer.copy(alpha = 0f),
-                    animationSpec = if (reduce) snap() else spring(stiffness = Spring.StiffnessMedium),
+                    animationSpec = if (reduce) snap() else FinoraMotion.settle(),
                     label = "navPill",
                 )
                 val content = if (active) MaterialTheme.finance.onMint else scheme.onSurfaceVariant
@@ -165,8 +163,12 @@ fun FinoraNavBar(
                             AnimatedVisibility(
                                 visible = active,
                                 modifier = Modifier.weight(1f, fill = false),
-                                enter = if (reduce) EnterTransition.None else fadeIn() + expandHorizontally(),
-                                exit = if (reduce) ExitTransition.None else fadeOut() + shrinkHorizontally(),
+                                enter = if (reduce) EnterTransition.None else fadeIn(FinoraMotion.fade()) + expandHorizontally(
+                                    FinoraMotion.settle()
+                                ),
+                                exit = if (reduce) ExitTransition.None else fadeOut(FinoraMotion.reducedFade()) + shrinkHorizontally(
+                                    FinoraMotion.settle()
+                                ),
                             ) {
                                 val style = MaterialTheme.typography.labelMedium
                                 BasicText(
@@ -181,8 +183,12 @@ fun FinoraNavBar(
                         }
                         AnimatedVisibility(
                             visible = !active,
-                            enter = if (reduce) EnterTransition.None else fadeIn() + expandVertically(),
-                            exit = if (reduce) ExitTransition.None else fadeOut() + shrinkVertically(),
+                            enter = if (reduce) EnterTransition.None else fadeIn(FinoraMotion.fade()) + expandVertically(
+                                FinoraMotion.settle()
+                            ),
+                            exit = if (reduce) ExitTransition.None else fadeOut(FinoraMotion.reducedFade()) + shrinkVertically(
+                                FinoraMotion.settle()
+                            ),
                         ) {
                             BasicText(
                                 item.label,

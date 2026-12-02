@@ -177,22 +177,62 @@ Screen-level compositions that are reused inside one feature stay in that featur
 
 ## 5. Motion
 
-Motion is wanted; it is part of the Obsidian feel. All specs live in `FinoraMotion`; do not invent ad-hoc durations.
+Motion is wanted; it is part of the Obsidian feel. All specs live in `FinoraMotion`; do not invent
+ad-hoc durations, and do not rely on Compose defaults (a bare `fadeIn()` or `expandVertically()` is
+an unnamed spring).
 
-- **Named specs** (all in `FinoraMotion`, generic ones are functions so one name serves any type): `press`, `settle()` (critically damped spring, page dots), `bouncy`, `sheet`, `editorEnter()` (380ms), `editorExit()` (300ms; also the scrim fade-in), `fade()` (250ms), `reducedFade()` (150ms, the reduce-motion stand-in for a slide), `keyWash()` (220ms), `grow()` (450ms, ranking and split bars), `drill()` (280ms) and `drillOut()` (140ms). Only `navigation/NavTransitions.kt` keeps its own specs; a test fails on any other `tween(` / `spring(` in `ui/`.
-- **Press**: `Modifier.pressScale(interactionSource)` scales to 0.96 with `FinoraMotion.press`.
-  Applied to `PrimaryButton`, `SecondaryButton`, `SoftButton`, `TextAction`, `RoundIconButton`,
+- **Easing**: never Compose's default `FastOutSlowInEasing` for UI motion, which starts slowly.
+  `FinoraMotion.EaseOut` (`cubic-bezier(0.23, 1, 0.32, 1)`) for enters, fades, bars and slides;
+  `FinoraMotion.EaseDrawer` (`cubic-bezier(0.32, 0.72, 0, 1)`) for the editor and shelf sliding up
+  and down.
+- **Springs**: critically damped (`settle()`) is the default for anything that moves, resizes or
+  marks a value. Overshoot only where the user started the motion on purpose: `bouncy` (damping 0.6)
+  for the FAB open rotation and speed dial; `rotate()` (damping 0.8, barely-there) for every
+  chevron. Never bounce a value marker, a tab switch or a scroll-driven change.
+- **Named specs** (all in `FinoraMotion`, generic ones are functions so one name serves any type):
+  `press`, `settle()` (critically damped spring: page dots, nav pill, FAB hide, chart marker,
+  expanding sizes), `rotate()`, `bouncy`, `sheet` (350ms, drawer), `editorEnter()` (380ms, drawer),
+  `editorExit()` (300ms, drawer), `scrimIn()` (300ms, the scrim under the editor and shelf),
+  `fade()` (250ms), `reducedFade()` (150ms, the reduce-motion stand-in for a slide, and fade-outs),
+  `keyWash()` (220ms), `grow()` (300ms, ranking and split bars), `drill()` (280ms) and `drillOut()`
+  (140ms), `chartDraw()` (`CHART_DRAW_MS` = 500), `livePulse()` and `pulseRest()`, plus `DrillShift`
+  (30dp). Exits are faster than enters. Only `navigation/NavTransitions.kt` keeps its own specs; a
+  test fails on any other `tween(` / `spring(` / `infiniteRepeatable(`, or a bare `fadeIn()` /
+  `expandVertically()` / `animateContentSize()` and the like, in `ui/` or `designsystem/`.
+- **Press**: `Modifier.pressScale(interactionSource, scale)` with `FinoraMotion.press`. Scale is
+  relative to size, so it comes in two steps (`PressScale`): `BUTTON` (0.96, the default) for
+  buttons, pills, chips, tiles and icon targets; `ROW` (0.985) for full-width rows and cards, where
+  0.96 would shrink the row ~16dp and read as a jump.
+  `BUTTON`: `PrimaryButton`, `SecondaryButton`, `SoftButton`, `TextAction`, `RoundIconButton`,
   `FilterPill`, `SmallPill`, `RemovableChip`, `SegmentedPill` segments, `FinoraNavBar` items,
-  `SelectableRow`, `SwitchRow`, `ActionTile`, clickable `ListRow`, `QuickAction`, the
-  `CalendarPicker` day and month cells and month title, and the FAB / speed-dial items. Keypad keys
-  scale with their own circular wash.
-- **Sheets**: `FinoraSheet` uses M3's `ModalBottomSheet` motion (slide + scrim fade, drag to dismiss). `FinoraMotion.sheet` (decelerating, 350ms) is used only by the editor shelf, which drags down to the keypad.
-- **FAB**: extend/collapse on scroll, hide on fast fling, rotate + staggered speed dial (`FinoraMotion.bouncy`).
-- **Charts**: wave draws in left to right (`CHART_DRAW_MS` = 500) on first show and data change; `CHART_DRAW_MS` is for a whole chart drawing in, while a single bar changing length uses `grow()` (above); paging slides; the scrub marker glides on a spring; the live point pulses.
+  `ActionTile`, `QuickAction`, the `CalendarPicker` day and month cells and month title, and the
+  FAB / speed-dial items. `ROW`: `SelectableRow`, `SwitchRow`, clickable `ListRow`,
+  `TransactionRow`,
+  account, stat, tag-ranking, history and picker rows, the editor shelf rows. Keypad keys scale with
+  their own circular wash.
+- **Sheets**: `FinoraSheet` uses M3's `ModalBottomSheet` motion (slide + scrim fade, drag to
+  dismiss). `FinoraMotion.sheet` (drawer curve, 350ms) is used only by the editor shelf, which drags
+  down to the keypad.
+- **FAB**: extend/collapse on scroll, hide on fast fling (slide down + fade, never below 0.9 scale,
+  `settle()`), rotate + staggered speed dial (`FinoraMotion.bouncy`; dial rows grow from 0.9 out of
+  the FAB, origin bottom-end).
+- **Charts**: wave draws in left to right (`chartDraw()`) on first show and data change;
+  `chartDraw()` is for a whole chart drawing in, while a single bar changing length uses `grow()`
+  (above); paging slides; the scrub marker glides between tapped points on `settle()` (it marks
+  money, so it never overshoots) and follows a hold-and-drag scrub with no lag; the live point
+  pulses.
 - **Numbers**: hero `AmountText` rolls on value change.
-- **Lists**: Statistics drill-down slides horizontally (an opened category shows a back pill, a `FilterPill` with `AppIcons.Previous` reading "All categories" or the parent's name, then a category header with its icon, name, share of the period and level total, then the rows, then a fold row "N more with no spending" that expands the empty subcategories in height; no breadcrumb); archived section and category tree expand in height; chevrons rotate with a spring; ranking and split bars grow.
+- **Lists**: Statistics drill-down shifts horizontally by `DrillShift` while it fades (an opened
+  category shows a back pill, a `FilterPill` with `AppIcons.Previous` reading "All categories" or
+  the parent's name, then a category header with its icon, name, share of the period and level
+  total, then the rows, then a fold row "N more with no spending" that expands the empty
+  subcategories in height; no breadcrumb); archived section and category tree expand in height;
+  chevrons rotate with a spring; ranking and split bars grow.
 - **Calendar**: `CalendarPicker` changes month with a horizontal slide (pager; arrows animate the page, snap under reduce motion); the month grid crossfades in and out (`FinoraMotion.fade()`, `reducedFade()` under reduce motion).
-- **Nav**: the active pill morphs between tabs; page dots stretch.
+- **Nav**: the active pill morphs between tabs (`settle()`, no overshoot); page dots stretch. Screen
+  changes fade through (`NavTransitions`): the old screen fades out in 90ms, the new one fades in
+  over 210ms with `EaseOut` while settling from 0.98 scale (fade only under reduce motion);
+  predictive back is a plain 200ms crossfade.
 - **Gestures**: On a tab's root, a horizontal swipe that no child consumed switches to the neighbouring tab in bar order, no wrap (`Modifier.horizontalSwipe`, `designsystem/gesture/HorizontalSwipe.kt`, with `Tab.neighbour` in `ui/navigation/TabSwipe.kt`; threshold 25% of the width, or a fling of at least the platform minimum velocity covering 24dp, more horizontal than vertical). Once the drag is clearly horizontal (past twice the touch slop, at least 2:1) it takes it over, so a swipe across a tappable row switches tabs instead of opening the row, while a slightly drifting tap stays a tap. Sub-screens ignore it. The switch slides in the swipe's direction (`NavTransitions`), crossfade under reduce motion. A component that handles its own horizontal drag must consume its moves from its first move past touch slop so it never also switches tabs.
   - **Editor kind swipe** (new transaction, keypad screen only): the same `horizontalSwipe` moves Expense → Income → Transfer (finger left) and back, no wrap, exactly like a tap on the kind pill, with the tab-swipe haptic. Off on the Details shelf and when editing. An open keypad calculator stays open across the switch, and its amount moves with it.
   - **FAB long press**: repeat last (a prefilled editor, date now, nothing saved; a plain tap when there are no transactions or the dial is open).

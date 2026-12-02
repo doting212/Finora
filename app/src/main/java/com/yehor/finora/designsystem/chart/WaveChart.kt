@@ -3,10 +3,6 @@ package com.yehor.finora.designsystem.chart
 import android.graphics.BlurMaskFilter
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -138,7 +134,7 @@ fun WaveChart(
         val following = SystemClock.uptimeMillis() - lastGestureAt[0] < GESTURE_SETTLE_MS
         val start = drawInStart(instant, following, lastDrawn.value, valuesKey)
         progress.snapTo(start)
-        if (start == 0f) progress.animateTo(1f, tween(FinoraMotion.CHART_DRAW_MS))
+        if (start == 0f) progress.animateTo(1f, FinoraMotion.chartDraw())
         lastDrawn.value = valuesKey
     }
     // Runs only while live: a paused chart settles back to the resting dot and requests no frames.
@@ -146,9 +142,9 @@ fun WaveChart(
     val pulsing = live && !sparkline && !instant
     LaunchedEffect(pulsing) {
         if (pulsing) {
-            pulse.animateTo(1f, infiniteRepeatable(tween(PULSE_MS, easing = FastOutSlowInEasing), RepeatMode.Reverse))
+            pulse.animateTo(1f, FinoraMotion.livePulse())
         } else if (pulse.value != 0f) {
-            if (instant) pulse.snapTo(0f) else pulse.animateTo(0f, tween(PULSE_MS / 4))
+            if (instant) pulse.snapTo(0f) else pulse.animateTo(0f, FinoraMotion.pulseRest())
         }
     }
 
@@ -175,7 +171,10 @@ fun WaveChart(
         WavePaints(geometry, lineColor, below, glowAbove, scheme.onSurfaceVariant, strokePx, density.density)
     }
 
-    // Selection marker glides between indices on a spring; instant (no animation) under reduce motion.
+    // Selection marker glides between tapped indices on a critically damped spring: it marks a money
+    // value, so it never overshoots. During a hold-and-drag scrub it follows the finger with no lag.
+    // Instant (no animation) under reduce motion.
+    val scrubbing = remember { booleanArrayOf(false) }
     val target = selectedIndex?.takeIf { !sparkline }?.let { geometry.pointAt(it) }
     val selX = remember { Animatable(0f) }
     val selY = remember { Animatable(0f) }
@@ -185,11 +184,12 @@ fun WaveChart(
             animatedIndex = null
             return@LaunchedEffect
         }
-        val glide = !instant && animatedIndex != null && animatedIndex != selectedIndex
+        val glide =
+            !instant && !scrubbing[0] && animatedIndex != null && animatedIndex != selectedIndex
         animatedIndex = selectedIndex
         if (glide) {
-            launch { selX.animateTo(target.x, FinoraMotion.bouncy) }
-            selY.animateTo(target.y, FinoraMotion.bouncy)
+            launch { selX.animateTo(target.x, FinoraMotion.settle()) }
+            selY.animateTo(target.y, FinoraMotion.settle())
         } else {
             selX.snapTo(target.x)
             selY.snapTo(target.y)
@@ -223,15 +223,20 @@ fun WaveChart(
                 // Hold, then drag: vertical drags before the long press stay with the parent scroll.
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset ->
-                        nearestIndex(currentValues, offset.x, this.size.width.toFloat())?.let { currentOnSelect(it) }
+                        scrubbing[0] = true
+                        nearestIndex(
+                            currentValues,
+                            offset.x,
+                            this.size.width.toFloat()
+                        )?.let { currentOnSelect(it) }
                     },
                     onDrag = { change, _ ->
                         nearestIndex(currentValues, change.position.x, this.size.width.toFloat())
                             ?.let { currentOnSelect(it) }
                         change.consume()
                     },
-                    onDragEnd = {},
-                    onDragCancel = {},
+                    onDragEnd = { scrubbing[0] = false },
+                    onDragCancel = { scrubbing[0] = false },
                 )
             }
     }
@@ -258,7 +263,10 @@ fun WaveChart(
     }
     // Pan/zoom is outside the scrub handlers: they see each event first, so a long-press scrub consumes
     // its drag before the pan handler could claim it.
-    Box(modifier.then(panZoom).then(scrub).onSizeChanged { size = it }) {
+    Box(modifier
+        .then(panZoom)
+        .then(scrub)
+        .onSizeChanged { size = it }) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -305,7 +313,11 @@ fun WaveChart(
         // layer above, so it never forces the fill, grain and blur glow to re-render.
         if (!sparkline) {
             // Own (non-offscreen) layer: redrawing it re-records only this node.
-            Canvas(Modifier.fillMaxSize().then(slideLayer).bleed(bleedPx.roundToInt()).graphicsLayer()) {
+            Canvas(Modifier
+                .fillMaxSize()
+                .then(slideLayer)
+                .bleed(bleedPx.roundToInt())
+                .graphicsLayer()) {
                 if (w <= 0f || h <= 0f) return@Canvas
                 translate(bleedPx, bleedPx) {
                     val splitY = if (zeroLine) geometry.zeroY else null
@@ -365,7 +377,6 @@ fun WaveChart(
 }
 
 /** One half-breath of the live point (it eases out and back over twice this). */
-private const val PULSE_MS = 1800
 
 /** Data that arrives this soon after a pan/pinch step is following the fingers: no draw-in. */
 private const val GESTURE_SETTLE_MS = 1_000L

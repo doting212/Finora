@@ -54,6 +54,7 @@ import com.yehor.finora.designsystem.component.input.SegmentedPill
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.PillShape
@@ -196,7 +197,11 @@ internal fun TagRankingSection(
                         .heightIn(min = 48.dp)
                         .pressScale(interaction)
                         .clip(PillShape)
-                        .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) { picked = longArrayOf() }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button
+                        ) { picked = longArrayOf() }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -246,7 +251,7 @@ private fun TagRankItem(row: TagRankRow, selected: Boolean, onClick: () -> Unit,
     Row(
         Modifier
             .fillMaxWidth()
-            .pressScale(interaction)
+            .pressScale(interaction, PressScale.ROW)
             .background(if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent)
             .combinedClickable(
                 interactionSource = interaction,

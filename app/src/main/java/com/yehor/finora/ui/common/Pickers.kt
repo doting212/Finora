@@ -48,16 +48,17 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.yehor.finora.designsystem.component.input.SearchField
-import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.R
+import com.yehor.finora.designsystem.component.input.SearchField
 import com.yehor.finora.designsystem.component.list.GroupedCard
+import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.component.sheet.FinoraSheet
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
 import com.yehor.finora.designsystem.icon.IconGroup
 import com.yehor.finora.designsystem.icon.IconKeys
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.PreviewTheme
@@ -133,8 +134,14 @@ internal fun IconPickerRow(
     Row(
         modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClickLabel = clickLabel,
+                onClick = onClick
+            )
             .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -236,7 +243,11 @@ private fun IconOption(key: String, label: String, isSelected: Boolean, tint: Co
                 .pressScale(interaction)
                 .clip(CircleShape)
                 .semantics { contentDescription = description; this.selected = isSelected }
-                .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) { onSelect(key) },
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.RadioButton
+                ) { onSelect(key) },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
