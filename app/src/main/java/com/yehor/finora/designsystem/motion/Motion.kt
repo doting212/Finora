@@ -1,16 +1,26 @@
 package com.yehor.finora.designsystem.motion
 
 import android.provider.Settings
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.InfiniteRepeatableSpec
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -18,42 +28,116 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /** Shared animation specs for the Obsidian design language. */
 object FinoraMotion {
+    /**
+     * Strong ease-out: starts fast, lands softly. Every enter, fade and growing bar uses it, so motion
+     * answers at once instead of easing in.
+     */
+    val EaseOut: Easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+
+    /** iOS-like drawer curve: the editor sliding up and down, and the shelf that follows it. */
+    val EaseDrawer: Easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+
     val press: SpringSpec<Float> = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
-    val sheet: TweenSpec<Float> = TweenSpec(durationMillis = 350, easing = FastOutSlowInEasing)
+
+    /** Overshooting spring, only for motion the user started on purpose (FAB open: rotation and dial). */
     val bouncy: SpringSpec<Float> = spring(0.6f, 400f)
     const val CHART_DRAW_MS = 500
 
+    /** How far a drill-down level slides as it fades: a short shift, not a full-width page turn. */
+    val DrillShift: Dp = 30.dp
+    private const val PULSE_MS = 1800
+
     /** Editor slide-in (shelf and overlay). */
-    fun <T> editorEnter(): FiniteAnimationSpec<T> = tween(380)
+    fun <T> editorEnter(): FiniteAnimationSpec<T> = tween(380, easing = EaseDrawer)
 
-    /** Editor slide-out, and the scrim fade-in. */
-    fun <T> editorExit(): FiniteAnimationSpec<T> = tween(300)
+    /** Editor slide-out. */
+    fun <T> editorExit(): FiniteAnimationSpec<T> = tween(300, easing = EaseDrawer)
 
-    /** Short fade-out (editor scrim, bucket-unit switch fade-in). */
-    fun <T> fade(): FiniteAnimationSpec<T> = tween(250)
+    /** Scrim fading in under the editor or shelf, in step with [editorExit]'s length. */
+    fun <T> scrimIn(): FiniteAnimationSpec<T> = tween(300, easing = EaseOut)
 
-    /** Reduce-motion stand-in for a slide: a quick fade. */
-    fun <T> reducedFade(): FiniteAnimationSpec<T> = tween(150)
+    /** Short fade (crossfades, editor scrim out, bucket-unit switch fade-in, roll-in of an amount). */
+    fun <T> fade(): FiniteAnimationSpec<T> = tween(250, easing = EaseOut)
+
+    /** Reduce-motion stand-in for a slide, and the quick fade-out of a rolled amount. */
+    fun <T> reducedFade(): FiniteAnimationSpec<T> = tween(150, easing = EaseOut)
 
     /** Keypad key wash fading out after release. */
-    fun <T> keyWash(): FiniteAnimationSpec<T> = tween(220)
+    fun <T> keyWash(): FiniteAnimationSpec<T> = tween(220, easing = EaseOut)
 
     /** Bars (ranking, split) growing to a new value from their start edge. */
-    fun <T> grow(): FiniteAnimationSpec<T> = tween(450)
+    fun <T> grow(): FiniteAnimationSpec<T> = tween(300, easing = EaseOut)
 
     /** Drill-down slide and fade. */
-    fun <T> drill(): FiniteAnimationSpec<T> = tween(280)
+    fun <T> drill(): FiniteAnimationSpec<T> = tween(280, easing = EaseOut)
 
     /** Drill-down outgoing fade (half of [drill]). */
-    fun <T> drillOut(): FiniteAnimationSpec<T> = tween(140)
+    fun <T> drillOut(): FiniteAnimationSpec<T> = tween(140, easing = EaseOut)
 
-    /** Default critically damped spring (page dots). */
+    /** A whole chart drawing in, left to right ([CHART_DRAW_MS]). */
+    fun <T> chartDraw(): FiniteAnimationSpec<T> = tween(CHART_DRAW_MS, easing = EaseOut)
+
+    /** The live chart point breathing in and out while the chart is live. */
+    fun livePulse(): InfiniteRepeatableSpec<Float> =
+        infiniteRepeatable(tween(PULSE_MS), RepeatMode.Reverse)
+
+    /** The live point settling back to rest when the chart stops being live. */
+    fun <T> pulseRest(): FiniteAnimationSpec<T> = tween(PULSE_MS / 4, easing = EaseOut)
+
+    /** Default critically damped spring (page dots, nav pill, FAB hide, chart marker, sizes). */
     fun <T> settle(): SpringSpec<T> = SpringSpec(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
 
+    /**
+     * A section opening in place (archived accounts, a fold row, a hint, a disabled reason): it grows in height on
+     * [settle] while it fades in. Under reduce motion only a short fade; the height is there at once.
+     */
+    fun expandIn(reduceMotion: Boolean): EnterTransition =
+        if (reduceMotion) fadeIn(reducedFade()) else expandVertically(settle()) + fadeIn(fade())
+
+    /** The way back for [expandIn]: shrinks on [settle] and fades out faster than it came in. */
+    fun collapseOut(reduceMotion: Boolean): ExitTransition =
+        if (reduceMotion) fadeOut(reducedFade()) else shrinkVertically(settle()) + fadeOut(reducedFade())
+
+    /**
+     * A tab switch by swipe: the screens slide on this critically damped spring, and the swipe's lean rides the same
+     * spring home, so the motion stays one piece and keeps going the finger's way.
+     */
+    fun <T> tabSlide(): SpringSpec<T> = SpringSpec(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
+
+    /** Chevrons and other rotating indicators: a barely-there overshoot (damping 0.8). */
+    fun <T> rotate(): SpringSpec<T> = SpringSpec(0.8f, Spring.StiffnessMediumLow)
+
     private fun spring(damping: Float, stiffness: Float) = SpringSpec<Float>(damping, stiffness)
+}
+
+/**
+ * A lazy list item's motion when rows are added, removed or reordered: it slides to its new place on
+ * [FinoraMotion.settle], fades in ([FinoraMotion.fade], unless [fadeIn] is false) and fades out faster
+ * ([FinoraMotion.reducedFade]). Use [fadeIn] false where an item can change key without being new (a paged
+ * placeholder turning into its row). None under reduce motion.
+ */
+fun LazyItemScope.listItemMotion(reduceMotion: Boolean, fadeIn: Boolean = true): Modifier =
+    if (reduceMotion) {
+        Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+    } else {
+        Modifier.animateItem(
+            fadeInSpec = if (fadeIn) FinoraMotion.fade() else null,
+            placementSpec = FinoraMotion.settle(),
+            fadeOutSpec = FinoraMotion.reducedFade(),
+        )
+    }
+
+/** How far a pressed element shrinks: [BUTTON] for pills and buttons, [ROW] for full-width rows and cards. */
+object PressScale {
+    const val BUTTON = 0.96f
+
+    /** Scale is relative to size: 0.96 on a full-width row shrinks it ~16dp, which reads as a jump. */
+    const val ROW = 0.985f
 }
 
 /** True when the system animator duration scale is 0 (animations disabled): use instant/crossfade. */
@@ -66,19 +150,22 @@ fun rememberReduceMotion(): Boolean {
 }
 
 /**
- * Springy press feedback: scales to 0.96 while [interactionSource] is pressed ([FinoraMotion.press]).
- * Stays at 1 when reduce-motion is on.
+ * Springy press feedback: scales to [scale] while [interactionSource] is pressed ([FinoraMotion.press]).
+ * Use [PressScale.ROW] for full-width rows and cards. Stays at 1 when reduce-motion is on.
  */
-fun Modifier.pressScale(interactionSource: InteractionSource): Modifier = composed {
+fun Modifier.pressScale(
+    interactionSource: InteractionSource,
+    scale: Float = PressScale.BUTTON
+): Modifier = composed {
     val reduce = rememberReduceMotion()
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !reduce) 0.96f else 1f,
+    val current by animateFloatAsState(
+        targetValue = if (pressed && !reduce) scale else 1f,
         animationSpec = if (reduce) snap() else FinoraMotion.press,
         label = "pressScale",
     )
     graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+        scaleX = current
+        scaleY = current
     }
 }

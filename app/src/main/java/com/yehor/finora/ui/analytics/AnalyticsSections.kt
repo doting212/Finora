@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,7 @@ import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconCatalog
 import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.PillShape
@@ -219,7 +221,12 @@ internal fun StatsSectionTitle(
             Box(
                 Modifier
                     .heightIn(min = 48.dp)
-                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onLink),
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onLink
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -269,8 +276,12 @@ internal fun StatRow(
             .then(
                 if (onClick != null) {
                     Modifier
-                        .pressScale(interaction)
-                        .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+                        .pressScale(interaction, PressScale.ROW)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            onClick = onClick
+                        )
                 } else {
                     Modifier
                 },
@@ -353,85 +364,95 @@ internal fun CategoryCard(
                 onLink = openLevel,
             )
         }
-        if (current != null) {
-            val depth = report.breadcrumb.size
-            FilterPill(
-                label = if (depth == 1) stringResource(R.string.stats_back_all) else report.breadcrumb[depth - 2].name,
-                active = false,
-                onClick = { onBack(depth - 1) },
-                leadingIcon = AppIcons.Previous,
-            )
-            DrillHeader(
-                category = current,
-                tint = MaterialTheme.finance.accent(categoryColor(current, byId, 0, type)),
-                report = report,
-                income = income,
-                onClick = openLevel,
-            )
-        }
-        if (!report.showsAllDirect()) {
-            CategorySplit(report, measure, categories, Modifier.padding(top = 12.dp))
-        }
+        // A short shift with the fade: a level change, not a page turn.
+        val drillShift = with(LocalDensity.current) { FinoraMotion.DrillShift.roundToPx() }
         AnimatedContent(
             targetState = report,
             contentKey = { level -> level.breadcrumb.map { it.id } },
             transitionSpec = {
                 if (reduceMotion) {
-                    EnterTransition.None togetherWith ExitTransition.None
+                    (fadeIn(FinoraMotion.reducedFade()) togetherWith fadeOut(FinoraMotion.reducedFade())) using
+                        SizeTransform(clip = false) { _, _ -> snap() }
                 } else {
                     // Deeper: the new level comes in from the right; back: from the left.
                     val dir = if (targetState.breadcrumb.size > initialState.breadcrumb.size) 1 else -1
-                    (slideInHorizontally(FinoraMotion.drill()) { it * dir } + fadeIn(FinoraMotion.drill())) togetherWith
-                        (slideOutHorizontally(FinoraMotion.drill()) { -it * dir } + fadeOut(FinoraMotion.drillOut())) using
-                        SizeTransform(clip = false)
+                    (slideInHorizontally(FinoraMotion.drill()) { drillShift * dir } + fadeIn(
+                        FinoraMotion.drill()
+                    )) togetherWith
+                            (slideOutHorizontally(FinoraMotion.drill()) { -drillShift * dir } + fadeOut(
+                                FinoraMotion.drillOut()
+                            )) using
+                        SizeTransform(clip = false) { _, _ -> FinoraMotion.settle() }
                 }
             },
             label = "categoryLevel",
         ) { level ->
             val owner = level.breadcrumb.lastOrNull()
-            when {
-                owner != null && level.showsAllDirect() ->
-                    AllDirectNote(owner, level.emptyChildren, income, onShow = openLevel)
-                level.lines.isEmpty() -> Text(
-                    stringResource(R.string.stats_no_data),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
+            // The back pill, the level's header and its split change level with the rows, as one block.
+            Column(Modifier.fillMaxWidth()) {
+                if (owner != null) {
+                    val depth = level.breadcrumb.size
+                    FilterPill(
+                        label = if (depth == 1) stringResource(R.string.stats_back_all) else level.breadcrumb[depth - 2].name,
+                        active = false,
+                        onClick = { onBack(depth - 1) },
+                        leadingIcon = AppIcons.Previous,
+                    )
+                    DrillHeader(
+                        category = owner,
+                        tint = MaterialTheme.finance.accent(categoryColor(owner, byId, 0, type)),
+                        report = level,
+                        income = income,
+                        onClick = openLevel,
+                    )
+                }
+                if (!level.showsAllDirect()) {
+                    CategorySplit(level, measure, categories, Modifier.padding(top = 12.dp))
+                }
+                when {
+                    owner != null && level.showsAllDirect() ->
+                        AllDirectNote(owner, level.emptyChildren, income, onShow = openLevel)
+                    level.lines.isEmpty() -> Text(
+                        stringResource(R.string.stats_no_data),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                    )
+                    else -> GroupedCard(Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 16.dp),
-                )
-                else -> GroupedCard(Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)) {
-                    val openRow = { row: DrillRow ->
-                        if (row.categoryId != null && row.hasChildren && !row.isDirect) {
-                            onEnter(row.categoryId)
-                        } else {
-                            onOpen(AnalyticsFilters.drill(base, measure, row))
+                        .padding(top = 12.dp)) {
+                        val openRow = { row: DrillRow ->
+                            if (row.categoryId != null && row.hasChildren && !row.isDirect) {
+                                onEnter(row.categoryId)
+                            } else {
+                                onOpen(AnalyticsFilters.drill(base, measure, row))
+                            }
                         }
-                    }
-                    level.lines.forEachIndexed { index, line ->
-                        val previousOnly = compare && line.previous != null && line.row.cell.isEmpty
-                        CategoryRow(
-                            line = line,
-                            tint = rowTint(line.row, index, type, byId),
-                            children = line.row.categoryId?.let { childCount[it] } ?: 0,
-                            compare = compare,
-                            onOpen = if (previousOnly) null else ({ openRow(line.row) }),
-                        )
-                    }
-                    if (level.levelKnown() && level.emptyChildren.isNotEmpty()) {
-                        EmptyChildrenFold(
-                            rows = level.emptyChildren,
-                            trail = level.breadcrumb.map { it.id },
-                            zero = level.total.estimate?.currency?.let { Cell.NONE.orZero(it) } ?: Cell.NONE,
-                            firstIndex = level.lines.size,
-                            type = type,
-                            byId = byId,
-                            childCount = childCount,
-                            income = income,
-                            onOpen = openRow,
-                        )
+                        level.lines.forEachIndexed { index, line ->
+                            val previousOnly = compare && line.previous != null && line.row.cell.isEmpty
+                            CategoryRow(
+                                line = line,
+                                tint = rowTint(line.row, index, type, byId),
+                                children = line.row.categoryId?.let { childCount[it] } ?: 0,
+                                compare = compare,
+                                onOpen = if (previousOnly) null else ({ openRow(line.row) }),
+                            )
+                        }
+                        if (level.levelKnown() && level.emptyChildren.isNotEmpty()) {
+                            EmptyChildrenFold(
+                                rows = level.emptyChildren,
+                                trail = level.breadcrumb.map { it.id },
+                                zero = level.total.estimate?.currency?.let { Cell.NONE.orZero(it) } ?: Cell.NONE,
+                                firstIndex = level.lines.size,
+                                type = type,
+                                byId = byId,
+                                childCount = childCount,
+                                income = income,
+                                onOpen = openRow,
+                            )
+                        }
                     }
                 }
             }
@@ -465,8 +486,13 @@ private fun DrillHeader(category: Category, tint: Color, report: CategoryReport,
     Row(
         Modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -548,13 +574,13 @@ private fun EmptyChildrenFold(
     val reduceMotion = rememberReduceMotion()
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else FinoraMotion.settle(),
+        animationSpec = if (reduceMotion) snap() else FinoraMotion.rotate(),
         label = "foldChevron",
     )
     AnimatedVisibility(
         visible = expanded,
-        enter = if (reduceMotion) EnterTransition.None else expandVertically(FinoraMotion.drill()) + fadeIn(FinoraMotion.drill()),
-        exit = if (reduceMotion) ExitTransition.None else shrinkVertically(FinoraMotion.drill()) + fadeOut(FinoraMotion.drillOut()),
+        enter = FinoraMotion.expandIn(reduceMotion),
+        exit = FinoraMotion.collapseOut(reduceMotion),
     ) {
         Column {
             rows.forEachIndexed { offset, row ->
@@ -575,8 +601,12 @@ private fun EmptyChildrenFold(
     Row(
         Modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) { expanded = !expanded }
+            .pressScale(interaction, PressScale.ROW)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button
+            ) { expanded = !expanded }
             .semantics { stateDescription = state }
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),

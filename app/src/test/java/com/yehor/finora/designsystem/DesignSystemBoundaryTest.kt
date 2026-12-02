@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.File
 
 private const val UI = "src/main/java/com/yehor/finora/ui"
+private const val DS = "src/main/java/com/yehor/finora/designsystem"
 
 // Material3 components the screens must not import any more. Every later task appends here.
 private val BANNED_M3 = listOf("AlertDialog", "Card", "TextButton", "OutlinedButton", "Button", "HorizontalDivider", "VerticalDivider", "Switch",
@@ -141,12 +142,35 @@ class DesignSystemBoundaryTest {
             emptyList<String>(),
             uiFiles().filter { "RoundedCornerShape(50)" in it.readText() }.map { it.name })
 
-    // Nav transitions keep their own specs (navigation/NavTransitions.kt).
+    // Nav transitions keep their own specs (navigation/NavTransitions.kt); FinoraMotion owns the rest (motion/Motion.kt).
+    private fun motionFiles(): List<File> =
+        (uiFiles() + kt(DS).also { assertTrue("no designsystem files scanned", it.isNotEmpty()) })
+            .filter { it.name != "NavTransitions.kt" && it.name != "Motion.kt" }
+
     @Test
-    fun `ui has no ad-hoc tween or spring`() =
+    fun `ui and designsystem have no ad-hoc tween or spring`() =
         assertEquals(
             emptyList<String>(),
-            uiFiles().filter {
-                it.name != "NavTransitions.kt" && Regex("""\b(tween|spring)\(""").containsMatchIn(it.readText())
+            motionFiles().filter {
+                Regex("""\b(tween|spring|infiniteRepeatable)\(""").containsMatchIn(
+                    it.readText()
+                )
             }.map { it.name })
+
+    // A bare fadeIn() or expandVertically() silently uses Compose's default spring instead of a FinoraMotion spec.
+    @Test
+    fun `ui and designsystem have no default enter, exit or size specs`() =
+        assertEquals(
+            emptyList<String>(),
+            motionFiles().filter {
+                Regex("""\b(fadeIn|fadeOut|expandVertically|shrinkVertically|expandHorizontally|shrinkHorizontally|expandIn|shrinkOut|scaleIn|scaleOut|animateContentSize)\(\)""")
+                    .containsMatchIn(it.readText())
+            }.map { it.name })
+
+    // SizeTransform without its spec lambda animates the size on Compose's default spring.
+    @Test
+    fun `ui and designsystem give every SizeTransform a spec`() =
+        assertEquals(
+            emptyList<String>(),
+            motionFiles().filter { Regex("""\bSizeTransform\([^)]*\)(?!\s*\{)""").containsMatchIn(it.readText()) }.map { it.name })
 }

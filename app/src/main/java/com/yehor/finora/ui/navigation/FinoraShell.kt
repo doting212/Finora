@@ -42,6 +42,8 @@ import com.yehor.finora.designsystem.component.navigation.FabMode
 import com.yehor.finora.designsystem.component.navigation.FabScroll
 import com.yehor.finora.designsystem.component.navigation.FinoraNavBar
 import com.yehor.finora.designsystem.component.navigation.NavBarItem
+import com.yehor.finora.designsystem.gesture.SwipeDirection
+import com.yehor.finora.designsystem.gesture.horizontalSwipe
 import com.yehor.finora.ui.navigation.entries.accountsEntries
 import com.yehor.finora.ui.navigation.entries.dashboardEntries
 import com.yehor.finora.ui.navigation.entries.moreEntries
@@ -114,10 +116,12 @@ fun FinoraShell(shellViewModel: ShellViewModel = hiltViewModel()) {
                 if (navigator.swipeTab(direction)) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
             }
             val contentModifier = (if (showBottomBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
-                .tabSwipe(
+                .horizontalSwipe(
                     onPrevious = { swipe(SwipeDirection.PREVIOUS) },
                     onNext = { swipe(SwipeDirection.NEXT) },
                     enabled = navigator.isAtTabRoot,
+                    hasPrevious = navigator.currentTab.neighbour(SwipeDirection.PREVIOUS) != null,
+                    hasNext = navigator.currentTab.neighbour(SwipeDirection.NEXT) != null,
                 )
             CompositionLocalProvider(LocalShellBottomPadding provides shellBottom) {
                 FinoraNavDisplay(navigator, entries, contentModifier)

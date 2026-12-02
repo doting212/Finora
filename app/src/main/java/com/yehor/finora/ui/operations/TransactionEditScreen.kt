@@ -6,11 +6,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import com.yehor.finora.R
 import com.yehor.finora.designsystem.component.dialog.FinoraAlert
 import com.yehor.finora.designsystem.component.display.FinoraSnackbarHost
+import com.yehor.finora.designsystem.gesture.SwipeDirection
+import com.yehor.finora.designsystem.gesture.rememberHorizontalSwipeState
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
@@ -61,7 +65,9 @@ fun TransactionEditScreen(
 
 /**
  * The keypad screen + details shelf ([EditorScaffold]) for the controller's current mode, with its dialogs.
- * Used by [TransactionCreateScreen].
+ * Used by [TransactionCreateScreen]. It owns the keypad calculator ([calculatorKey]) so an open calculator
+ * survives a kind switch. On a new operation a left/right swipe on the keypad screen moves to the neighbouring kind,
+ * like a tap on the pill, with the tab-swipe haptic.
  */
 @Composable
 internal fun ScaffoldedEditor(
@@ -75,12 +81,20 @@ internal fun ScaffoldedEditor(
     transferViewModel: TransferEditViewModel,
 ) {
     val mode = controller.mode
+    // Expense, Income and the sent amount share one calculator; the received amount gets a fresh one per visit.
+    val sentCalculator = rememberAmountCalculator()
+    val receivedCalculator = rememberAmountCalculator(controller.isTransfer, controller.transferTarget)
+    val calculator = when (calculatorKey(controller.isTransfer, controller.transferTarget)) {
+        TransferTarget.SENT -> sentCalculator
+        TransferTarget.RECEIVED -> receivedCalculator
+    }
+    val changeMode: (EditorMode) -> Unit = { controller.changeMode(it, carryAmount = sentCalculator.active) }
     val topBar: @Composable () -> Unit = {
         EditorTopBar(
             mode = mode,
             isEdit = isEdit,
             onClose = onBack,
-            onModeChange = controller::changeMode,
+            onModeChange = changeMode,
             onDuplicate = onDuplicate?.let { duplicate ->
                 { controller.operationId?.let { duplicate(it, controller.mode) } }
             },
@@ -88,6 +102,24 @@ internal fun ScaffoldedEditor(
         )
     }
     val overlay: @Composable () -> Unit = { FinoraSnackbarHost(controller.snackbarHostState) }
+    val haptics = LocalHapticFeedback.current
+    // Remembered here, above the forms: a swipe to or from Transfer swaps the form, and the new one takes over the lean.
+    val swipeState = rememberHorizontalSwipeState()
+    val kindSwipe: KindSwipe? = if (isEdit) {
+        null
+    } else {
+        KindSwipe(
+            onSwipe = { direction ->
+                controller.mode.neighbour(direction)?.let {
+                    changeMode(it)
+                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                }
+            },
+            hasPrevious = controller.mode.neighbour(SwipeDirection.PREVIOUS) != null,
+            hasNext = controller.mode.neighbour(SwipeDirection.NEXT) != null,
+            state = swipeState,
+        )
+    }
 
     if (controller.isTransfer) {
         val transferState = controller.transferState
@@ -96,6 +128,7 @@ internal fun ScaffoldedEditor(
             target = controller.transferTarget,
             onTargetChange = { controller.transferTarget = it },
             actions = transferViewModel.formActions(),
+            calculator = calculator,
             stage = controller.stage,
             onStageChange = { controller.stage = it },
             topBar = topBar,
@@ -103,6 +136,7 @@ internal fun ScaffoldedEditor(
             shelfScroll = controller.shelfScroll,
             onNavigateCreateCategory = onNavigateCreateCategory,
             overlay = overlay,
+            kindSwipe = kindSwipe,
         )
         TransferDialogs(transferState, transferViewModel)
     } else {
@@ -110,6 +144,7 @@ internal fun ScaffoldedEditor(
         ExpenseIncomeEditor(
             state = state,
             actions = viewModel.formActions(),
+            calculator = calculator,
             stage = controller.stage,
             onStageChange = { controller.stage = it },
             topBar = topBar,
@@ -120,6 +155,7 @@ internal fun ScaffoldedEditor(
             onNavigateCreateCategory = onNavigateCreateCategory,
             onOpenSchedule = onOpenSchedule,
             overlay = overlay,
+            kindSwipe = kindSwipe,
         )
         ExpenseIncomeDialogs(state, viewModel)
     }
@@ -158,6 +194,7 @@ internal fun TransactionEditViewModel.formActions() = ExpenseIncomeActions(
 internal fun ExpenseIncomeEditor(
     state: TransactionEditUiState,
     actions: ExpenseIncomeActions,
+    calculator: AmountCalculatorState,
     stage: EditorStage,
     onStageChange: (EditorStage) -> Unit,
     topBar: @Composable () -> Unit,
@@ -168,10 +205,10 @@ internal fun ExpenseIncomeEditor(
     onNavigateCreateCategory: ((String) -> Unit)? = null,
     onOpenSchedule: ((Long) -> Unit)? = null,
     overlay: @Composable () -> Unit = {},
+    kindSwipe: KindSwipe? = null,
 ) {
     val pickers = rememberExpenseIncomePickerState()
     val caret = rememberAmountCaret(state.amountText)
-    val calculator = rememberAmountCalculator()
     val ctaLabel = expenseIncomeCtaLabel(state)
 
     EditorScaffold(
@@ -190,6 +227,7 @@ internal fun ExpenseIncomeEditor(
             ExpenseIncomeDetailsFooter(state, ctaLabel, onSave, addAnother, onAddAnotherChange)
         },
         overlay = overlay,
+        kindSwipe = kindSwipe,
     )
 
     ExpenseIncomePickers(state, actions, pickers, onNavigateCreateCategory)
@@ -350,6 +388,7 @@ private fun ExpenseIncomePreviewContent(dark: Boolean, stage: EditorStage) {
         ExpenseIncomeEditor(
             state = state,
             actions = ExpenseIncomeActions(),
+            calculator = AmountCalculatorState.initial(),
             stage = stage,
             onStageChange = {},
             topBar = { EditorTopBar(EditorMode.EXPENSE, isEdit = false, onClose = {}, onModeChange = {}, onDuplicate = null, onDelete = {}) },

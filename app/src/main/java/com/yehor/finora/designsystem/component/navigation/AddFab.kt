@@ -6,7 +6,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -93,7 +93,7 @@ fun AddFab(
     Box(modifier.fillMaxSize()) {
         val scrim = animateFloatAsState(
             if (open) 1f else 0f,
-            animationSpec = if (reduce) snap() else spring(),
+            animationSpec = if (reduce) snap() else FinoraMotion.settle(),
             label = "fabScrim",
         )
         // Composition only sees the shown/gone flip; the fade itself is read in the layer.
@@ -152,12 +152,12 @@ private fun Fab(
     // Hide/rotate are read only in layer blocks: a scroll-driven hide never recomposes the FAB.
     val hidden = animateFloatAsState(
         if (mode == FabMode.HIDDEN) 1f else 0f,
-        animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
+        animationSpec = if (reduce) snap() else FinoraMotion.settle(),
         label = "fabHidden",
     )
     val rotation = animateFloatAsState(
         if (open) 135f else 0f,
-        animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
+        animationSpec = if (reduce) snap() else if (open) FinoraMotion.bouncy else FinoraMotion.settle(),
         label = "fabRotation",
     )
     // Stays mint while open: the X is the selected, active control of the dial.
@@ -171,8 +171,8 @@ private fun Fab(
                 val coerced = hidden.value.coerceIn(0f, 1f)
                 translationY = coerced * 80.dp.toPx()
                 alpha = 1f - coerced
-                scaleX = 1f - 0.6f * coerced
-                scaleY = 1f - 0.6f * coerced
+                scaleX = 1f - 0.1f * coerced
+                scaleY = 1f - 0.1f * coerced
             }
             .shadow(
                 if (open) 0.dp else 8.dp,
@@ -206,8 +206,12 @@ private fun Fab(
         )
         AnimatedVisibility(
             visible = mode == FabMode.EXTENDED,
-            enter = if (reduce) EnterTransition.None else fadeIn() + expandHorizontally(),
-            exit = if (reduce) ExitTransition.None else fadeOut() + shrinkHorizontally(),
+            enter = if (reduce) EnterTransition.None else fadeIn(FinoraMotion.fade()) + expandHorizontally(
+                FinoraMotion.settle()
+            ),
+            exit = if (reduce) ExitTransition.None else fadeOut(FinoraMotion.reducedFade()) + shrinkHorizontally(
+                FinoraMotion.settle()
+            ),
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = content, modifier = Modifier.padding(start = 6.dp, end = 4.dp))
         }
@@ -229,7 +233,7 @@ private fun DialRow(item: SpeedDialItem, visible: Boolean, delayMs: Long, reduce
     }
     val animated = animateFloatAsState(
         if (shown) 1f else 0f,
-        animationSpec = if (reduce) snap() else FinoraMotion.bouncy,
+        animationSpec = if (reduce) snap() else if (shown) FinoraMotion.bouncy else FinoraMotion.settle(),
         label = "dialItem",
     )
     // Composition only sees the row leaving; the spring itself is read in the layer.
@@ -242,8 +246,10 @@ private fun DialRow(item: SpeedDialItem, visible: Boolean, delayMs: Long, reduce
                 val progress = animated.value
                 translationY = (1f - progress) * 20.dp.toPx()
                 alpha = progress.coerceIn(0f, 1f)
-                scaleX = 0.8f + 0.2f * progress
-                scaleY = 0.8f + 0.2f * progress
+                scaleX = 0.9f + 0.1f * progress
+                scaleY = 0.9f + 0.1f * progress
+                // Grows out of the FAB below it, at the row's bottom-end corner.
+                transformOrigin = TransformOrigin(1f, 1f)
             }
             .clickable(
                 interactionSource = interaction,

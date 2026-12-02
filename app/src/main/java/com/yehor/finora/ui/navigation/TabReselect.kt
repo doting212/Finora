@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,6 +59,8 @@ fun TabReselectEffect(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestResettable by rememberUpdatedState(resettable)
     val latestOnSnapshot by rememberUpdatedState(onSnapshot)
+    // Under reduce motion the jump to the top is instant, not a scroll animation.
+    val reduceMotion by rememberUpdatedState(rememberReduceMotion())
     LaunchedEffect(tab, navigator, listState, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val events = navigator.reselectEvents(tab)
@@ -67,7 +70,7 @@ fun TabReselectEffect(
                     resettable = latestResettable,
                     onSnapshot = latestOnSnapshot,
                     canScrollBackward = { listState.canScrollBackward },
-                    scrollToTop = { listState.animateScrollToItem(0) },
+                    scrollToTop = { if (reduceMotion) listState.scrollToItem(0) else listState.animateScrollToItem(0) },
                 )
             }
         }

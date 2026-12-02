@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -65,6 +64,7 @@ import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.component.navigation.TopBar
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
 import com.yehor.finora.designsystem.theme.FinoraSpacing
@@ -76,6 +76,7 @@ import com.yehor.finora.domain.recurring.ScheduleStatus
 import com.yehor.finora.domain.recurring.displayState
 import com.yehor.finora.ui.common.TagChip
 import com.yehor.finora.ui.navigation.shellBottomPadding
+import com.yehor.finora.designsystem.theme.finance
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -377,7 +378,13 @@ private fun HistoryItem(row: HistoryRow, onOpenTransaction: (Long) -> Unit) {
             )
             Text(formatScheduleDate(row.date), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             row.money?.let {
-                AmountText(it.format(), style = AmountStyle, color = Color.Unspecified, animate = false)
+                // Stored signed, like a transaction entry: red below zero, green above.
+                val color = when {
+                    it.amountMinor > 0 -> MaterialTheme.finance.income
+                    it.amountMinor < 0 -> MaterialTheme.finance.expense
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                AmountText(if (it.amountMinor > 0) "+${it.format()}" else it.format(), style = AmountStyle, color = color, animate = false)
             }
             Icon(
                 AppIcons.Next,
@@ -401,7 +408,7 @@ private fun HistoryLine(onClick: (() -> Unit)? = null, content: @Composable RowS
             .let {
                 if (onClick != null) {
                     it
-                        .pressScale(interaction)
+                        .pressScale(interaction, PressScale.ROW)
                         .clickable(
                             interactionSource = interaction,
                             indication = LocalIndication.current,

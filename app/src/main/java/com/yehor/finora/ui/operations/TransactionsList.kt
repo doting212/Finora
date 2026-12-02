@@ -37,6 +37,8 @@ import com.yehor.finora.designsystem.component.list.FinoraVerticalDivider
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.sliceShape
 import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.motion.listItemMotion
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
@@ -125,10 +127,11 @@ internal fun TransactionsList(
     // Keyed on the source's identity: TransactionsScreen builds a new RowSource on every recomposition (an in-place edit
     // included), so sections are rebuilt then and a day net never goes stale. Recompositions of this list alone reuse them.
     val sections = remember(source) { buildSections(source) }
+    val reduceMotion = rememberReduceMotion()
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = shellBottomPadding + 8.dp + ShellFabClearance)) {
         if (state.filter.isActive && state.summary.isNotEmpty()) {
             item(key = "summary", contentType = "summary") {
-                SummaryCard(state, Modifier.padding(horizontal = FinoraSpacing.screen, vertical = 8.dp))
+                SummaryCard(state, listItemMotion(reduceMotion).padding(horizontal = FinoraSpacing.screen, vertical = 8.dp))
             }
         }
         sections.forEach { section ->
@@ -147,7 +150,9 @@ internal fun TransactionsList(
                 SegmentedRow(
                     index = i,
                     count = rowCount,
-                    modifier = Modifier
+                    // Added, deleted or moved rows slide their neighbours into place instead of jumping. No fade-in:
+                    // a paged placeholder that loads gets a new key without being a new row.
+                    modifier = listItemMotion(reduceMotion, fadeIn = false)
                         .fillMaxWidth()
                         .padding(horizontal = FinoraSpacing.screen)
                         .padding(top = if (i > 0) 2.dp else if (section.group == null) 8.dp else 0.dp),

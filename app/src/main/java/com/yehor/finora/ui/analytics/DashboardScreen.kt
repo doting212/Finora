@@ -48,19 +48,24 @@ import com.yehor.finora.designsystem.component.list.SectionHeader
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
+import com.yehor.finora.designsystem.motion.listItemMotion
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
-import com.yehor.finora.designsystem.theme.finance
 import com.yehor.finora.designsystem.theme.hairline
 import com.yehor.finora.domain.analytics.UpcomingItem
 import com.yehor.finora.domain.model.OperationType
 import com.yehor.finora.domain.operation.TransactionFilter
 import com.yehor.finora.domain.operation.TransactionItem
-import com.yehor.finora.domain.operation.TransactionKind
 import com.yehor.finora.ui.common.TransactionRow
 import com.yehor.finora.ui.recurring.formatScheduleDate
 import kotlinx.coroutines.flow.SharedFlow
 import java.time.YearMonth
 import com.yehor.finora.ui.navigation.shellBottomPadding
+import androidx.compose.ui.text.font.FontWeight
+import com.yehor.finora.designsystem.component.display.AmountText
+import com.yehor.finora.ui.recurring.RecurringListLogic
+import com.yehor.finora.ui.recurring.RecurringScheduleBadge
+import com.yehor.finora.ui.recurring.recurringSignedAmountColor
 
 /** Where Home can send the user. */
 data class DashboardActions(
@@ -104,6 +109,8 @@ fun DashboardContent(
     onAccountsChange: (Set<Long>) -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
+    // Upcoming comes and goes with its schedules: it fades, and Recent below slides instead of jumping.
+    val reduceMotion = rememberReduceMotion()
     // No FAB on Home (quick actions instead); the list keeps its last row clear of the floating bar.
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         val period = state.homePeriod
@@ -161,9 +168,9 @@ fun DashboardContent(
                 }
                 item(key = "quick") { QuickActions(state.canTransfer, actions) }
                 if (state.upcoming.hasActiveSchedules) {
-                    item(key = "upcoming") { UpcomingSection(state.upcoming, actions) }
+                    item(key = "upcoming") { Box(listItemMotion(reduceMotion)) { UpcomingSection(state.upcoming, actions) } }
                 }
-                item(key = "recent") { RecentSection(state.recent, state.accountFilterIds, actions) }
+                item(key = "recent") { Box(listItemMotion(reduceMotion)) { RecentSection(state.recent, state.accountFilterIds, actions) } }
             }
         }
     }
@@ -282,22 +289,20 @@ private fun UpcomingSection(upcoming: UpcomingState, actions: DashboardActions) 
 @Composable
 private fun UpcomingRow(item: UpcomingItem, onOpen: (Long) -> Unit) {
     val schedule = item.schedule
-    val money = schedule.money
-    val income = schedule.kind == TransactionKind.INCOME
-    val finance = MaterialTheme.finance
     ListRow(
-        icon = { RoundIcon(AppIcons.Recurring, if (income) finance.income else MaterialTheme.colorScheme.onSurfaceVariant) },
+        icon = { RecurringScheduleBadge(schedule, 40) },
         title = schedule.name,
         subtitle = "${formatScheduleDate(item.date)} · ${schedule.account.name}",
         trailing = {
-            Text(
-                if (income) "+${money.format()}" else "−${money.format()}",
-                style = AmountStyle,
-                color = if (income) finance.income else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+            AmountText(
+                RecurringListLogic.signedAmount(schedule.kind, schedule.money),
+                AmountStyle,
+                recurringSignedAmountColor(schedule.kind),
+                animate = false,
             )
         },
         onClick = { onOpen(schedule.id) },
+        titleWeight = FontWeight.SemiBold,
     )
 }
 

@@ -111,6 +111,7 @@ internal fun transferAmountError(state: TransferEditUiState, sent: Boolean, edit
 /**
  * Keypad screen + details shelf for Transfer. The keypad edits the sent amount, or the received one while
  * [target] is [TransferTarget.RECEIVED] (chosen from the "They receive" row or the pill under the amount).
+ * [calculator] must be the one for [target] (see [calculatorKey]).
  */
 @Composable
 internal fun TransferEditor(
@@ -118,6 +119,7 @@ internal fun TransferEditor(
     target: TransferTarget,
     onTargetChange: (TransferTarget) -> Unit,
     actions: TransferFormActions,
+    calculator: AmountCalculatorState,
     stage: EditorStage,
     onStageChange: (EditorStage) -> Unit,
     topBar: @Composable () -> Unit,
@@ -125,11 +127,11 @@ internal fun TransferEditor(
     shelfScroll: ScrollState,
     onNavigateCreateCategory: ((String) -> Unit)? = null,
     overlay: @Composable () -> Unit = {},
+    kindSwipe: KindSwipe? = null,
 ) {
     val pickers = rememberTransferPickerState()
     // One caret per side: switching sides starts at the end of the other amount.
     val caret = rememberAmountCaret(state.textFor(target), target)
-    val calculator = rememberAmountCalculator(target)
 
     EditorScaffold(
         stage = stage,
@@ -155,6 +157,7 @@ internal fun TransferEditor(
         },
         shelfFooter = { TransferDetailsFooter(state, onSave) },
         overlay = overlay,
+        kindSwipe = kindSwipe,
     )
 
     TransferPickers(state, actions, pickers, onNavigateCreateCategory)
@@ -374,6 +377,7 @@ private fun TransferPreviewContent(dark: Boolean, stage: EditorStage) {
             target = TransferTarget.SENT,
             onTargetChange = {},
             actions = TransferFormActions(),
+            calculator = AmountCalculatorState.initial(),
             stage = stage,
             onStageChange = {},
             topBar = { EditorTopBar(EditorMode.TRANSFER, isEdit = false, onClose = {}, onModeChange = {}, onDuplicate = null, onDelete = {}) },

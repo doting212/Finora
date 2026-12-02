@@ -1,6 +1,9 @@
 package com.yehor.finora.ui.analytics
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +27,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +54,7 @@ import com.yehor.finora.designsystem.chart.WaveGestures
 import com.yehor.finora.designsystem.component.input.FilterPill
 import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.motion.FinoraMotion
+import com.yehor.finora.designsystem.gesture.rubberBand
 import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.SpaceGrotesk
 import com.yehor.finora.designsystem.theme.finance
@@ -59,12 +64,33 @@ import com.yehor.finora.domain.analytics.Measure
 import com.yehor.finora.domain.money.Estimate
 import com.yehor.finora.domain.money.EstimateBasis
 import com.yehor.finora.ui.common.dateRange
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
 
 /** After the last pan/pinch ends, the visible window becomes the selected period this much later. */
 private const val COMMIT_DELAY_MS = 300L
+
+/**
+ * Whether the card shows [incoming] data (for that window) instead of what it shows ([shown], null: nothing yet) while
+ * its window is [window]: its own window's data always, and during a pan any data of the same length, which the
+ * slide offsets to where the window is, so a fast pan that outruns the loads keeps drawing the nearest data.
+ */
+internal fun keepsTrend(shown: ChartWindow?, incoming: ChartWindow, window: ChartWindow): Boolean =
+    shown == null || incoming == window || incoming.days == window.days
+
+/** A pan released slower than this (chart widths per second) just stops; faster carries on gliding. */
+private const val MIN_MOMENTUM_WIDTHS_PER_S = 0.3f
+
+/** How far (chart widths) the wave gives when a pan pushes on past today: a rubber-band limit, not a hard stop. */
+private const val EDGE_GIVE_WIDTHS = 0.1f
+
+/** How quickly a flicked pan's glide slows: above 1 stops sooner than a plain scroll (~0.45 width per width/s). */
+private const val MOMENTUM_FRICTION = 1.5f
 
 /** A bucket-unit switch fades the chart in from this alpha over [FinoraMotion.fade]. */
 private const val UNIT_FADE_FROM = 0.15f
@@ -114,10 +140,11 @@ internal fun StatsTrendCard(
         delay(COMMIT_DELAY_MS)
         if (!active) onCommit(window)
     }
-    // The last data that matches the card's window; while a preview is loading the old data stays.
+    // The newest data that fits the card's window: its own, or one of the same length that the slide offsets while a
+    // fast pan outruns the loads. A different length (a pinch) waits for its own data.
     var shown by remember { mutableStateOf(trend) }
     LaunchedEffect(trend, window) {
-        if (trend != null && (trend.window == window || shown == null)) shown = trend
+        if (trend != null && keepsTrend(shown?.window, trend.window, window)) shown = trend
     }
 
     fun moveTo(next: ChartWindow) {
@@ -126,22 +153,83 @@ internal fun StatsTrendCard(
         selected = null
         onPreview(next)
     }
+    val scope = rememberCoroutineScope()
+    val reduceMotionPan = rememberReduceMotion()
+    // The glide a flicked pan carries on with after release; a new touch stops it where it is.
+    var momentum by remember { mutableStateOf<Job?>(null) }
+    fun canPan(forward: Boolean) = !forward || window.end.isBefore(currentToday)
+    // A pan pushed on past today: the finger's extra travel (chart widths) and the wave's rubber-banded give.
+    var edgeTravel by remember { mutableFloatStateOf(0f) }
+    // When the window last moved (finger or glide), so data catching up with a pan never replays the draw-in.
+    val movedAt = remember { longArrayOf(Long.MIN_VALUE / 2) }
+    val edgeGive = remember { Animatable(0f) }
+    fun panBy(fraction: Float) {
+        active = true
+        movedAt[0] = SystemClock.uptimeMillis()
+        var rest = fraction
+        if (edgeTravel > 0f && rest < 0f) {
+            // Pulling back undoes the give before the window moves again.
+            val used = maxOf(rest, -edgeTravel)
+            edgeTravel += used
+            rest -= used
+        } else if (rest > 0f && !canPan(true)) {
+            edgeTravel += rest
+            rest = 0f
+        }
+        if (!reduceMotionPan) scope.launch { edgeGive.snapTo(rubberBand(edgeTravel, EDGE_GIVE_WIDTHS)) }
+        if (rest != 0f) moveTo(gesture.pan(window, rest, currentToday))
+        pendingDays = gesture.pendingDays.toFloat()
+    }
+    fun endGesture() {
+        edgeTravel = 0f
+        if (edgeGive.value != 0f) scope.launch { edgeGive.animateTo(0f, FinoraMotion.settle()) }
+        active = false
+        gesture.reset()
+        pendingDays = 0f
+        gestureEnds++
+    }
+    fun stopMomentum() {
+        momentum?.let {
+            momentum = null
+            it.cancel()
+        }
+    }
     val gestures = WaveGestures(
         onPan = { fraction ->
-            active = true
-            moveTo(gesture.pan(window, fraction, currentToday))
-            pendingDays = gesture.pendingDays.toFloat()
+            stopMomentum()
+            panBy(fraction)
         },
         onZoom = { scale, focus ->
+            stopMomentum()
             active = true
             moveTo(gesture.zoom(window, scale, focus, currentToday))
         },
-        onGestureEnd = {
-            active = false
-            gesture.reset()
-            pendingDays = 0f
-            gestureEnds++
+        onGestureEnd = { velocity ->
+            if (reduceMotionPan || abs(velocity) < MIN_MOMENTUM_WIDTHS_PER_S) {
+                endGesture()
+            } else {
+                // A flick keeps the window moving and slows to a stop (exponential decay, like a scroll), then commits.
+                momentum = scope.launch {
+                    val self = coroutineContext[Job]
+                    try {
+                        var last = 0f
+                        animateDecay(0f, velocity, FloatExponentialDecaySpec(frictionMultiplier = MOMENTUM_FRICTION)) { value, _ ->
+                            val step = value - last
+                            last = value
+                            // Today's edge: nothing more to show, the glide just ends there.
+                            if (!canPan(step > 0f)) this.cancel() else panBy(step)
+                        }
+                    } finally {
+                        // Stopped by a new touch: that gesture ends itself. Otherwise the glide ends this one.
+                        if (momentum === self) {
+                            momentum = null
+                            endGesture()
+                        }
+                    }
+                }
+            }
         },
+        canPan = ::canPan,
     )
 
     val data = shown
@@ -201,8 +289,9 @@ internal fun StatsTrendCard(
                         onSelect = { selected = it },
                         label = { i -> bucketBubble(t, i, locale, today, none) },
                         gestures = gestures,
-                        slide = { -slideDays() / (window.days - 1).coerceAtLeast(1) },
+                        slide = { -slideDays() / (window.days - 1).coerceAtLeast(1) - edgeGive.value },
                         live = live,
+                        movedAt = { movedAt[0] },
                     )
                 }
             }
@@ -237,7 +326,7 @@ internal fun StatsTrendCard(
 /**
  * True only while this screen's back stack entry is RESUMED: not while it is still entering (the
  * transition has not settled) or already leaving. Gates the WaveChart "today" pulse so an idle or
- * off-screen Statistics requests no frames.
+ * off-screen Statistics or Home requests no frames.
  */
 @Composable
 internal fun rememberScreenLive(): Boolean {

@@ -50,6 +50,7 @@ import com.yehor.finora.designsystem.component.list.GroupedCard
 import com.yehor.finora.designsystem.component.list.RoundIcon
 import com.yehor.finora.designsystem.icon.AppIcons
 import com.yehor.finora.designsystem.icon.IconSize
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
 import com.yehor.finora.designsystem.theme.FinoraSpacing
@@ -256,10 +257,15 @@ private fun ColumnScope.RestorePreviewBody(
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .pressScale(interaction)
+                .pressScale(interaction, PressScale.ROW)
                 .clip(PillShape)
                 .border(hairline(MaterialTheme.finance.isDark), PillShape)
-                .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onBackUpFirst),
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onBackUpFirst
+                ),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -302,7 +308,9 @@ private fun ComparisonTable(current: DataSummary?, incoming: DataSummary, upgrad
 
     GroupedCard(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             Spacer(Modifier.weight(LabelWeight))
@@ -334,7 +342,9 @@ private fun ColumnLabel(text: String, modifier: Modifier) {
 private fun ComparisonRow(label: String, current: String, incoming: String) {
     val valueStyle = AmountStyle.copy(fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.End)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -376,7 +386,9 @@ private val PreviewIncoming = PreviewCurrent.copy(transactions = 4612, tags = 10
 @Composable
 private fun RestorePreviewSample(dark: Boolean, backedUp: Boolean) {
     PreviewTheme(dark = dark) {
-        Column(Modifier.background(MaterialTheme.colorScheme.background).padding(20.dp)) {
+        Column(Modifier
+            .background(MaterialTheme.colorScheme.background)
+            .padding(20.dp)) {
             DialogSurface {
                 RestorePreviewBody(PreviewCurrent, PreviewIncoming, upgradedFrom = if (backedUp) null else 2, backedUp, {}, {}, {})
             }
@@ -395,7 +407,9 @@ private fun RestorePreviewDark() = RestorePreviewSample(dark = true, backedUp = 
 @Composable
 private fun RestoreRejectedSample(dark: Boolean) {
     PreviewTheme(dark = dark) {
-        Column(Modifier.background(MaterialTheme.colorScheme.background).padding(20.dp)) {
+        Column(Modifier
+            .background(MaterialTheme.colorScheme.background)
+            .padding(20.dp)) {
             DialogSurface {
                 RestoreRejectedBody(
                     "This file is not a Finora backup.",
@@ -419,7 +433,9 @@ private fun RestoreRejectedDark() = RestoreRejectedSample(dark = true)
 @Composable
 private fun RestoreProgressSample(dark: Boolean) {
     PreviewTheme(dark = dark) {
-        Column(Modifier.background(MaterialTheme.colorScheme.background).padding(20.dp)) {
+        Column(Modifier
+            .background(MaterialTheme.colorScheme.background)
+            .padding(20.dp)) {
             DialogSurface { RestoreProgressBody("Checking structure", null, onCancel = {}) }
         }
     }

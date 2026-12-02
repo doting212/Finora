@@ -52,6 +52,7 @@ import com.yehor.finora.designsystem.component.sheet.FinoraSheet
 import com.yehor.finora.designsystem.component.sheet.SheetHeader
 import com.yehor.finora.designsystem.component.sheet.rememberCurrencyName
 import com.yehor.finora.designsystem.icon.AppIcons
+import com.yehor.finora.designsystem.motion.PressScale
 import com.yehor.finora.designsystem.motion.pressScale
 import com.yehor.finora.designsystem.theme.AmountStyle
 import com.yehor.finora.designsystem.theme.FinoraSpacing
@@ -135,7 +136,9 @@ private fun AccountAnalyticsContent(
         },
     ) { padding ->
         if (loaded == null) {
-            Box(Modifier.fillMaxSize().padding(padding))
+            Box(Modifier
+                .fillMaxSize()
+                .padding(padding))
             return@Scaffold
         }
         val env = loaded.env
@@ -356,7 +359,7 @@ private fun AccountFlowItem(
         Column(
             Modifier
                 .fillMaxWidth()
-                .pressScale(press)
+                .pressScale(press, PressScale.ROW)
                 .clickable(
                     interactionSource = press,
                     indication = LocalIndication.current,

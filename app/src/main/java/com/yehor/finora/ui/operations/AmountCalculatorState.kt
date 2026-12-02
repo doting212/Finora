@@ -105,6 +105,13 @@ internal class AmountCalculatorState private constructor(
     }
 }
 
+/**
+ * Which calculator the editor's keypad uses: Expense, Income and a transfer's sent amount share the
+ * [TransferTarget.SENT] one, so an open calculator survives a kind switch; a transfer's received amount has its own.
+ */
+internal fun calculatorKey(isTransfer: Boolean, target: TransferTarget): TransferTarget =
+    if (isTransfer && target == TransferTarget.RECEIVED) TransferTarget.RECEIVED else TransferTarget.SENT
+
 /** A saved [AmountCalculatorState]; a change of [inputs] (e.g. the transfer side being edited) starts a fresh one. */
 @Composable
 internal fun rememberAmountCalculator(vararg inputs: Any?): AmountCalculatorState =

@@ -48,6 +48,35 @@ object CategoryListLogic {
         }
         return out
     }
+
+    /**
+     * Every row of [type]'s tree in display order, as if every parent were expanded, so a collapsed subtree can
+     * stay composed and animate open and shut. Each row's `expanded` is its real state in [expanded].
+     */
+    fun fullRows(tree: CategoryTree, type: CategoryType, expanded: Set<Long>): List<com.yehor.finora.ui.common.PickerRow> {
+        val all = HashSet<Long>()
+        fun collect(node: CategoryNode) {
+            all += node.category.id
+            node.children.forEach(::collect)
+        }
+        tree.rootsOf(type).forEach(::collect)
+        return com.yehor.finora.ui.common.CategoryPickerModel
+            .rows(tree, type, com.yehor.finora.ui.common.PickerMode.Assign(), all, query = "")
+            .map { it.copy(expanded = it.category.id in expanded) }
+    }
+
+    /**
+     * The ids of [fullRows] that show under [expanded]: a top-level row always, any other only when its parent shows
+     * and is expanded. [fullRows] lists parents before their children.
+     */
+    fun shownIds(fullRows: List<com.yehor.finora.ui.common.PickerRow>, expanded: Set<Long>): Set<Long> {
+        val out = HashSet<Long>()
+        for (row in fullRows) {
+            val parent = row.category.parentId
+            if (parent == null || (parent in out && parent in expanded)) out += row.category.id
+        }
+        return out
+    }
 }
 
 /** State of the delete dialog (design 5.6). Names are resolved by the ViewModel from the current tree. */

@@ -3,10 +3,6 @@ package com.yehor.finora.designsystem.chart
 import android.graphics.BlurMaskFilter
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +49,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -76,12 +73,15 @@ import kotlin.math.roundToInt
  * Pan/zoom callbacks for the wave chart. [onPan] gets the horizontal finger movement as a fraction of the
  * chart width, positive = towards later dates (finger moving left). [onZoom] gets the pinch factor of one
  * step (> 1 spreads the fingers) and the pinch centre as a fraction of the width. [onGestureEnd] follows
- * the release of a pan or pinch.
+ * the release of a pan or pinch, with the pan's release velocity in widths per second (positive = towards later
+ * dates; 0 after a pinch), so the caller can carry the pan on. [canPan] says whether the chart can move towards
+ * later dates (`forward`) or earlier ones: a one-finger drag it cannot follow is left to the parent (the tab swipe).
  */
 data class WaveGestures(
     val onPan: (deltaFraction: Float) -> Unit,
     val onZoom: (scale: Float, focusFraction: Float) -> Unit,
-    val onGestureEnd: () -> Unit,
+    val onGestureEnd: (velocityFraction: Float) -> Unit,
+    val canPan: (forward: Boolean) -> Boolean = { true },
 )
 
 /** Draw-in progress to start from: 1f (fully drawn) when it is skipped or these values were already drawn. */
@@ -120,6 +120,8 @@ fun WaveChart(
     color: Color? = null,
     slide: (() -> Float)? = null,
     live: Boolean = true,
+    /** Uptime of the caller's last move of the window without the fingers (a pan's glide): counts as a gesture step. */
+    movedAt: () -> Long = { Long.MIN_VALUE / 2 },
 ) {
     val finance = MaterialTheme.finance
     val scheme = MaterialTheme.colorScheme
@@ -135,10 +137,11 @@ fun WaveChart(
     // Uptime of the last pan/pinch step: data arriving for a moving window must not replay the draw-in.
     val lastGestureAt = remember { longArrayOf(Long.MIN_VALUE / 2) }
     LaunchedEffect(values) {
-        val following = SystemClock.uptimeMillis() - lastGestureAt[0] < GESTURE_SETTLE_MS
+        // Fingers or the caller's glide moved the window lately: new values follow it, they do not draw in again.
+        val following = SystemClock.uptimeMillis() - maxOf(lastGestureAt[0], movedAt()) < GESTURE_SETTLE_MS
         val start = drawInStart(instant, following, lastDrawn.value, valuesKey)
         progress.snapTo(start)
-        if (start == 0f) progress.animateTo(1f, tween(FinoraMotion.CHART_DRAW_MS))
+        if (start == 0f) progress.animateTo(1f, FinoraMotion.chartDraw())
         lastDrawn.value = valuesKey
     }
     // Runs only while live: a paused chart settles back to the resting dot and requests no frames.
@@ -146,9 +149,9 @@ fun WaveChart(
     val pulsing = live && !sparkline && !instant
     LaunchedEffect(pulsing) {
         if (pulsing) {
-            pulse.animateTo(1f, infiniteRepeatable(tween(PULSE_MS, easing = FastOutSlowInEasing), RepeatMode.Reverse))
+            pulse.animateTo(1f, FinoraMotion.livePulse())
         } else if (pulse.value != 0f) {
-            if (instant) pulse.snapTo(0f) else pulse.animateTo(0f, tween(PULSE_MS / 4))
+            if (instant) pulse.snapTo(0f) else pulse.animateTo(0f, FinoraMotion.pulseRest())
         }
     }
 
@@ -175,7 +178,10 @@ fun WaveChart(
         WavePaints(geometry, lineColor, below, glowAbove, scheme.onSurfaceVariant, strokePx, density.density)
     }
 
-    // Selection marker glides between indices on a spring; instant (no animation) under reduce motion.
+    // Selection marker glides between tapped indices on a critically damped spring: it marks a money
+    // value, so it never overshoots. During a hold-and-drag scrub it follows the finger with no lag.
+    // Instant (no animation) under reduce motion.
+    val scrubbing = remember { booleanArrayOf(false) }
     val target = selectedIndex?.takeIf { !sparkline }?.let { geometry.pointAt(it) }
     val selX = remember { Animatable(0f) }
     val selY = remember { Animatable(0f) }
@@ -185,11 +191,12 @@ fun WaveChart(
             animatedIndex = null
             return@LaunchedEffect
         }
-        val glide = !instant && animatedIndex != null && animatedIndex != selectedIndex
+        val glide =
+            !instant && !scrubbing[0] && animatedIndex != null && animatedIndex != selectedIndex
         animatedIndex = selectedIndex
         if (glide) {
-            launch { selX.animateTo(target.x, FinoraMotion.bouncy) }
-            selY.animateTo(target.y, FinoraMotion.bouncy)
+            launch { selX.animateTo(target.x, FinoraMotion.settle()) }
+            selY.animateTo(target.y, FinoraMotion.settle())
         } else {
             selX.snapTo(target.x)
             selY.snapTo(target.y)
@@ -223,15 +230,20 @@ fun WaveChart(
                 // Hold, then drag: vertical drags before the long press stay with the parent scroll.
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset ->
-                        nearestIndex(currentValues, offset.x, this.size.width.toFloat())?.let { currentOnSelect(it) }
+                        scrubbing[0] = true
+                        nearestIndex(
+                            currentValues,
+                            offset.x,
+                            this.size.width.toFloat()
+                        )?.let { currentOnSelect(it) }
                     },
                     onDrag = { change, _ ->
                         nearestIndex(currentValues, change.position.x, this.size.width.toFloat())
                             ?.let { currentOnSelect(it) }
                         change.consume()
                     },
-                    onDragEnd = {},
-                    onDragCancel = {},
+                    onDragEnd = { scrubbing[0] = false },
+                    onDragCancel = { scrubbing[0] = false },
                 )
             }
     }
@@ -258,7 +270,10 @@ fun WaveChart(
     }
     // Pan/zoom is outside the scrub handlers: they see each event first, so a long-press scrub consumes
     // its drag before the pan handler could claim it.
-    Box(modifier.then(panZoom).then(scrub).onSizeChanged { size = it }) {
+    Box(modifier
+        .then(panZoom)
+        .then(scrub)
+        .onSizeChanged { size = it }) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -305,7 +320,11 @@ fun WaveChart(
         // layer above, so it never forces the fill, grain and blur glow to re-render.
         if (!sparkline) {
             // Own (non-offscreen) layer: redrawing it re-records only this node.
-            Canvas(Modifier.fillMaxSize().then(slideLayer).bleed(bleedPx.roundToInt()).graphicsLayer()) {
+            Canvas(Modifier
+                .fillMaxSize()
+                .then(slideLayer)
+                .bleed(bleedPx.roundToInt())
+                .graphicsLayer()) {
                 if (w <= 0f || h <= 0f) return@Canvas
                 translate(bleedPx, bleedPx) {
                     val splitY = if (zeroLine) geometry.zeroY else null
@@ -365,7 +384,6 @@ fun WaveChart(
 }
 
 /** One half-breath of the live point (it eases out and back over twice this). */
-private const val PULSE_MS = 1800
 
 /** Data that arrives this soon after a pan/pinch step is following the fingers: no draw-in. */
 private const val GESTURE_SETTLE_MS = 1_000L
@@ -381,8 +399,11 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
         val slop = viewConfiguration.touchSlop
         val longPress = viewConfiguration.longPressTimeoutMillis
         var claimed = false
+        var pinched = false
         var dx = 0f
         var dy = 0f
+        val tracker = VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, down.position)
         // finally: a claimed gesture that is cancelled (the chart leaves composition) still ends.
         try {
             while (true) {
@@ -393,6 +414,7 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
                 if (pressed.size >= 2) {
                     if (!claimed && event.changes.any { it.isConsumed }) break
                     claimed = true
+                    pinched = true
                     val zoom = event.calculateZoom()
                     val pan = event.calculatePan()
                     val centroid = event.calculateCentroid(useCurrent = true)
@@ -414,6 +436,8 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
                     dx += delta.x
                     dy += delta.y
                     if (abs(dx) > slop && abs(dx) > abs(dy)) {
+                        // Nothing to show that way (today's edge): leave the drag to the parent, which can swipe tabs.
+                        if (gestures()?.canPan(dx < 0f) == false) break
                         claimed = true
                     } else if (abs(dy) > slop) {
                         break
@@ -421,6 +445,7 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
                         continue
                     }
                 }
+                tracker.addPosition(change.uptimeMillis, change.position)
                 val delta = change.positionChange()
                 if (delta.x != 0f) {
                     gestures()?.onPan(-delta.x / width)
@@ -431,7 +456,10 @@ private suspend fun PointerInputScope.panZoomGestures(gestures: () -> WaveGestur
         } finally {
             if (claimed) {
                 onStep()
-                gestures()?.onGestureEnd()
+                val width = size.width.toFloat().coerceAtLeast(1f)
+                // A pinch ends where the fingers left it; a one-finger pan hands its velocity on.
+                val velocity = if (pinched) 0f else -tracker.calculateVelocity().x / width
+                gestures()?.onGestureEnd(velocity)
             }
         }
     }

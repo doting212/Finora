@@ -1,5 +1,7 @@
 package com.yehor.finora.designsystem.component.list
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -142,7 +144,16 @@ fun <T> ReorderableColumn(
             },
             onSlotChange = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
             onDrop = { from, to -> currentOnMove(from, to) },
+            animateDrop = { !reduceMotion },
         )
+    }
+
+    // A dropped (or cancelled) row glides from where the finger left it into its slot, then lands.
+    val settle = controller.settle
+    LaunchedEffect(settle) {
+        if (settle == null) return@LaunchedEffect
+        settle.progress.animateTo(1f, FinoraMotion.settle())
+        controller.settled(settle)
     }
 
     // The column's top in the host list's layout coordinates, for the auto-scroll zones.
@@ -194,26 +205,58 @@ fun <T> ReorderableColumn(
                     // No drag: 0 at once, not the animated value, which lags a frame behind. The drop
                     // frame already lays out the new order, so a stale shift would draw rows a slot off.
                     val dragging = drag != null
-                    val liftScale = if (reduceMotion) 1f else LIFT_SCALE
+                    // The lift grows in on pick-up and settles out on drop (scale and shadow); none under reduce motion.
+                    val lift = animateFloatAsState(
+                        targetValue = if (lifted && !reduceMotion) 1f else 0f,
+                        animationSpec = if (reduceMotion) snap() else FinoraMotion.settle(),
+                        label = "reorderLift",
+                    )
+                    val settling = settle?.takeIf { it.key == itemKey }
+                    // From where the row was dropped to the slot it is laid out in now. Read live, so it also
+                    // lands right when the new order reaches the column a frame after the drop.
+                    val settleFrom = if (settling == null) {
+                        0f
+                    } else {
+                        var top = 0
+                        for (i in 0 until index) top += heights[key(items[i])] ?: 0
+                        settling.droppedTop - top
+                    }
+                    val raised = lifted || settling != null
                     val lastIndex = items.lastIndex
                     val canDrag = items.size >= 2
                     val slotArea = dragArea == ReorderDragArea.Slot
                     // Keyed by the item only: the scope below is rebuilt on index changes, the geometry is not.
                     val geometry = remember { SlotGeometry() }
-                    val scope = remember(itemKey, handleDrag, liftScale, slotArea, canDrag, index, lastIndex, moveUpLabel, moveDownLabel) {
+                    val scope = remember(
+                        itemKey,
+                        handleDrag,
+                        slotArea,
+                        canDrag,
+                        index,
+                        lastIndex,
+                        moveUpLabel,
+                        moveDownLabel
+                    ) {
                         val rowArea = if (slotArea) {
                             null
                         } else {
                             RowArea(canDrag, moveActions(index, lastIndex, moveUpLabel, moveDownLabel) { from, to -> currentOnMove(from, to) })
                         }
-                        ItemScope(itemKey, handleDrag, liftScale, controller, rowArea, geometry)
+                        ItemScope(
+                            itemKey,
+                            handleDrag,
+                            { liftScaleOf(lift.value) },
+                            controller,
+                            rowArea,
+                            geometry
+                        )
                     }
                     val slot = remember(parentSlot) { ReorderSlot(parentSlot) }
                     Column(
                         Modifier
                             // zIndex orders siblings only: a slot whose nested column holds the lift
                             // rises too (every level up), so the lifted row draws over later slots.
-                            .zIndex(if (lifted || lock.raises(slot)) 1f else 0f)
+                            .zIndex(if (raised || lock.raises(slot)) 1f else 0f)
                             // Before the lift scale, so a slot drag reads screen-space deltas. One row
                             // cannot move, so it keeps no long-press detector (its own taps stay intact).
                             // With ReorderDragArea.Row the detector sits on the row instead (reorderRow).
@@ -222,11 +265,18 @@ fun <T> ReorderableColumn(
                                     Modifier
                                 } else {
                                     Modifier.pointerInput(itemKey) {
-                                        controller.detect(this, itemKey) { start, move, end, cancel ->
+                                        controller.detect(
+                                            this,
+                                            itemKey
+                                        ) { start, move, end, cancel ->
                                             detectDragGesturesAfterLongPress(
                                                 // Slot-local already: nothing moves the slot before its lift.
                                                 onDragStart = { start(it.y) },
-                                                onDrag = { change, amount -> change.consume(); move(amount.y) },
+                                                onDrag = { change, amount ->
+                                                    change.consume(); move(
+                                                    amount.y
+                                                )
+                                                },
                                                 onDragEnd = end,
                                                 onDragCancel = cancel,
                                             )
@@ -235,27 +285,43 @@ fun <T> ReorderableColumn(
                                 },
                             )
                             .graphicsLayer {
-                                if (liftedDrag != null) {
-                                    translationY = liftedDrag.delta
-                                    scaleX = liftScale
-                                    scaleY = liftScale
-                                    shadowElevation = LIFT_ELEVATION.toPx()
+                                val amount = lift.value
+                                translationY = when {
+                                    liftedDrag != null -> liftedDrag.delta
+                                    settling != null -> settleFrom * (1f - settling.progress.value)
+                                    dragging -> animatedShift.toFloat()
+                                    else -> 0f
+                                }
+                                scaleX = liftScaleOf(amount)
+                                scaleY = liftScaleOf(amount)
+                                if (raised) {
+                                    // Reduce motion keeps the lifted look (shadow, fill) without growing into it.
+                                    shadowElevation =
+                                        LIFT_ELEVATION.toPx() * (if (reduceMotion) 1f else amount)
                                     shape = liftShape
                                     clip = true
-                                } else {
-                                    translationY = if (dragging) animatedShift.toFloat() else 0f
                                 }
                             }
                             // Rows have no fill of their own (the card paints it): the lifted row gets
                             // one, so it hides the row it crosses. Kept under reduce motion.
-                            .then(if (lifted) Modifier.background(liftFill, liftShape) else Modifier)
+                            .then(
+                                if (raised) Modifier.background(
+                                    liftFill,
+                                    liftShape
+                                ) else Modifier
+                            )
                             .onGloballyPositioned { geometry.slot = it }
                             .onSizeChanged { heights[itemKey] = it.height }
                             .then(
                                 if (slotArea && (moveUpLabel != null || moveDownLabel != null)) {
                                     // One a11y node per row, so the focused node carries the actions.
                                     Modifier.semantics(mergeDescendants = true) {
-                                        customActions = moveActions(index, lastIndex, moveUpLabel, moveDownLabel) { from, to ->
+                                        customActions = moveActions(
+                                            index,
+                                            lastIndex,
+                                            moveUpLabel,
+                                            moveDownLabel
+                                        ) { from, to ->
                                             currentOnMove(from, to)
                                         }
                                     }
@@ -364,9 +430,19 @@ private class ReorderController(
     private val onPickUp: (from: Int) -> Unit,
     private val onSlotChange: () -> Unit,
     private val onDrop: (from: Int, to: Int) -> Unit,
+    private val animateDrop: () -> Boolean,
 ) {
     var drag by mutableStateOf<DragState?>(null)
         private set
+
+    /** The row gliding into its slot after the last drop or cancel, or null. */
+    var settle by mutableStateOf<DropSettle?>(null)
+        private set
+
+    /** [done] has landed; a newer settle is left alone. */
+    fun settled(done: DropSettle) {
+        if (settle === done) settle = null
+    }
 
     private fun start(owner: Any, key: Any, grabY: Float?) {
         val current = drag
@@ -380,6 +456,7 @@ private class ReorderController(
         val keys = keys()
         val from = keys.indexOf(key)
         if (from < 0 || keys.size < 2) return
+        settle = null
         drag = DragState(key, keys, from, owner, lock, grabY)
         lock.holder = this
         lock.liftedIn = parentSlot()
@@ -419,6 +496,12 @@ private class ReorderController(
 
     private fun finish(owner: Any, drop: Boolean) {
         val current = drag?.takeIf { it.owner === owner } ?: return
+        if (animateDrop()) {
+            val heights = heightsOf(current.keys)
+            var top = 0f
+            for (i in 0 until current.from) top += heights[i]
+            settle = DropSettle(current.key, top + current.delta)
+        }
         drag = null
         // The lock taken at pick-up, even if the column has moved under another one since.
         val lock = current.lock
@@ -454,6 +537,17 @@ private class ReorderController(
     }
 }
 
+/** The scale of a row [amount] of the way into its lift (0 at rest, 1 lifted). */
+private fun liftScaleOf(amount: Float): Float = 1f + (LIFT_SCALE - 1f) * amount
+
+/**
+ * A row landing after a drop or cancel: [droppedTop] is where the finger left its top, in the column (the slot
+ * tops it was dragged over plus the travel). [progress] runs 0 to 1 as it glides into the slot it is laid out in.
+ */
+private class DropSettle(val key: Any, val droppedTop: Float) {
+    val progress = Animatable(0f)
+}
+
 /** What [ReorderableItemScope.reorderRow] attaches with [ReorderDragArea.Row]. */
 private class RowArea(val canDrag: Boolean, val moveActions: List<CustomAccessibilityAction>)
 
@@ -461,18 +555,20 @@ private class RowArea(val canDrag: Boolean, val moveActions: List<CustomAccessib
 private class ItemScope(
     private val key: Any,
     private val handleDrag: Boolean,
-    private val liftScale: Float,
+    /** The lifted row's current scale: the lift animates, so pointer deltas read inside it are undone live. */
+    private val liftScale: () -> Float,
     private val controller: ReorderController,
     private val rowArea: RowArea?,
     private val geometry: SlotGeometry,
 ) : ReorderableItemScope {
     /** A pointer delta read inside the lifted slot's scaled layer, back in screen space. */
-    private fun unscaled(dy: Float): Float = if (controller.drag?.key == key) dy * liftScale else dy
+    private fun unscaled(dy: Float): Float =
+        if (controller.drag?.key == key) dy * liftScale() else dy
 
     override fun Modifier.dragHandle(): Modifier = if (!handleDrag) {
         this
     } else {
-        onGloballyPositioned { geometry.handle = it }.pointerInput(key, liftScale) {
+        onGloballyPositioned { geometry.handle = it }.pointerInput(key) {
             controller.detect(this, key) { start, move, end, cancel ->
                 detectDragGestures(
                     orientationLock = null,
@@ -496,7 +592,7 @@ private class ItemScope(
         val withDrag = if (!area.canDrag) {
             this
         } else {
-            onGloballyPositioned { geometry.row = it }.pointerInput(key, liftScale) {
+            onGloballyPositioned { geometry.row = it }.pointerInput(key) {
                 controller.detect(this, key) { start, move, end, cancel ->
                     detectDragGesturesAfterLongPress(
                         onDragStart = { start(geometry.slotY(geometry.row, it.y)) },

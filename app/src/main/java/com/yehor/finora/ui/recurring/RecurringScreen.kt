@@ -1,6 +1,7 @@
 package com.yehor.finora.ui.recurring
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +34,8 @@ import com.yehor.finora.designsystem.component.display.EmptyState
 import com.yehor.finora.designsystem.component.display.StatusBanner
 import com.yehor.finora.designsystem.component.list.FinoraDivider
 import com.yehor.finora.designsystem.component.navigation.TopBar
+import com.yehor.finora.designsystem.motion.listItemMotion
+import com.yehor.finora.designsystem.motion.rememberReduceMotion
 import com.yehor.finora.designsystem.theme.FinoraSpacing
 import com.yehor.finora.domain.account.Account
 import com.yehor.finora.domain.account.AccountType
@@ -67,6 +70,7 @@ import com.yehor.finora.ui.common.IconBadge
 import com.yehor.finora.designsystem.theme.PreviewTheme
 import java.time.LocalDate
 import com.yehor.finora.ui.navigation.shellBottomPadding
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun RecurringScreen(
@@ -114,6 +118,8 @@ fun RecurringContent(
                     today,
                 )
             }
+            // Sections come and go as schedules change state: they fade, and the ones below slide into place.
+            val reduceMotion = rememberReduceMotion()
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
                 state = listState,
@@ -121,24 +127,24 @@ fun RecurringContent(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (blocked > 0) {
-                    item(key = "attention") { RecurringAttentionBanner(blocked) }
+                    item(key = "attention") { Box(listItemMotion(reduceMotion)) { RecurringAttentionBanner(blocked) } }
                 }
                 if (totals.isNotEmpty()) {
-                    item(key = "next30") { NextThirtyDaysCard(totals) }
+                    item(key = "next30") { Box(listItemMotion(reduceMotion)) { NextThirtyDaysCard(totals) } }
                 }
                 if (sections.active.isNotEmpty()) {
                     item(key = "upcoming") {
-                        RecurringGroup(R.string.recurring_list_upcoming, sections.active, today, onOpen)
+                        Box(listItemMotion(reduceMotion)) { RecurringGroup(R.string.recurring_list_upcoming, sections.active, today, onOpen) }
                     }
                 }
                 if (sections.paused.isNotEmpty()) {
                     item(key = "paused") {
-                        RecurringGroup(R.string.recurring_section_paused, sections.paused, today, onOpen)
+                        Box(listItemMotion(reduceMotion)) { RecurringGroup(R.string.recurring_section_paused, sections.paused, today, onOpen) }
                     }
                 }
                 if (sections.ended.isNotEmpty()) {
                     item(key = "ended") {
-                        RecurringGroup(R.string.recurring_section_ended, sections.ended, today, onOpen)
+                        Box(listItemMotion(reduceMotion)) { RecurringGroup(R.string.recurring_section_ended, sections.ended, today, onOpen) }
                     }
                 }
             }
@@ -234,6 +240,7 @@ internal fun RecurringListRow(
         icon = { RecurringScheduleBadge(schedule, 40) },
         title = schedule.name,
         subtitle = subtitle,
+        titleWeight = FontWeight.SemiBold,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(horizontalAlignment = Alignment.End) {

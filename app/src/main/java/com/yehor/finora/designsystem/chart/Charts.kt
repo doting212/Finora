@@ -1,7 +1,6 @@
 package com.yehor.finora.designsystem.chart
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -65,7 +64,7 @@ fun DonutChart(
     val progress = remember { Animatable(if (inspection) 1f else 0f) }
     val reduceMotion = rememberReduceMotion()
     LaunchedEffect(Unit) {
-        if (reduceMotion) progress.snapTo(1f) else progress.animateTo(1f, tween(durationMillis = FinoraMotion.CHART_DRAW_MS))
+        if (reduceMotion) progress.snapTo(1f) else progress.animateTo(1f, FinoraMotion.chartDraw())
     }
     val total = slices.sumOf { it.value.coerceAtLeast(0L) }
     // Start and sweep in degrees, clockwise from 12 o'clock, for drawing and hit testing.
@@ -87,7 +86,14 @@ fun DonutChart(
                 } else {
                     Modifier.pointerInput(arcs) {
                         detectTapGestures { offset ->
-                            onSliceClick(hitTest(offset, size.width.toFloat(), strokeWidth.toPx(), arcs))
+                            onSliceClick(
+                                hitTest(
+                                    offset,
+                                    size.width.toFloat(),
+                                    strokeWidth.toPx(),
+                                    arcs
+                                )
+                            )
                         }
                     }
                 },
@@ -164,7 +170,9 @@ fun TrendBars(
     onBarClick: ((Int) -> Unit)? = null,
     showLabels: Boolean = true,
 ) {
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }) {
+    Column(modifier
+        .fillMaxWidth()
+        .clearAndSetSemantics { contentDescription = description }) {
         Canvas(
             Modifier
                 .fillMaxWidth()
